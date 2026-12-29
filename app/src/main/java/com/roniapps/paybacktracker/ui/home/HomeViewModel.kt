@@ -3,9 +3,10 @@ package com.roniapps.paybacktracker.ui.home
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.roniapps.paybacktracker.data.source.ContactsHelper
+import com.roniapps.paybacktracker.data.crypto.Hashing
 import com.roniapps.paybacktracker.data.storage.EncryptedAttachmentStorage
-import com.roniapps.paybacktracker.domain.matcher.IncomingMessageSource
+import com.roniapps.paybacktracker.domain.matcher.ParsedMessageResult
+import com.roniapps.paybacktracker.domain.matcher.SmartMessageParser
 import com.roniapps.paybacktracker.domain.matcher.TransactionMatcherEngine
 import com.roniapps.paybacktracker.domain.model.AccountItem
 import com.roniapps.paybacktracker.domain.model.AppSettings
@@ -13,6 +14,7 @@ import com.roniapps.paybacktracker.domain.model.CategoryItem
 import com.roniapps.paybacktracker.domain.model.DashboardSummary
 import com.roniapps.paybacktracker.domain.model.EntryStatus
 import com.roniapps.paybacktracker.domain.model.EntryType
+import com.roniapps.paybacktracker.domain.model.IncomingMessage
 import com.roniapps.paybacktracker.domain.model.PlatformSuggestion
 import com.roniapps.paybacktracker.domain.model.SmsMatchCandidate
 import com.roniapps.paybacktracker.domain.model.SortColumn
@@ -31,7 +33,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
@@ -40,9 +41,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 
 data class FilterState(
     val selectedType: EntryType? = null,
@@ -60,16 +61,19 @@ data class HomeUiState(
     val entries: List<TrackerEntry> = emptyList(),
     val totalEntriesCount: Int = 0,
     val summary: DashboardSummary = DashboardSummary(),
+    val todayStartEpochMs: Long = 0L,
     val platforms: List<PlatformSuggestion> = emptyList(),
     val categories: List<CategoryItem> = emptyList(),
     val accounts: List<AccountItem> = emptyList(),
     val searchQuery: String = "",
     val filters: FilterState = FilterState(),
     val viewMode: ViewMode = ViewMode.TABLE,
-    val isCheckingSms: Boolean = false,
-    val smsMatches: List<SmsMatchCandidate> = emptyList(),
-    val showSmsReviewSheet: Boolean = false,
     val isLoading: Boolean = true
+)
+
+data class SmartParseOutcome(
+    val parsed: ParsedMessageResult,
+    val matchedOpenEntry: SmsMatchCandidate?
 )
 
 @OptIn(FlowPreview::class)
@@ -78,25 +82,24 @@ class HomeViewModel(
     private val accountRepository: AccountRepository,
     private val settingsRepository: SettingsRepository,
     private val attachmentStorage: EncryptedAttachmentStorage,
-    private val messageSource: IncomingMessageSource,
-    private val matcherEngine: TransactionMatcherEngine,
-    private val contactsHelper: ContactsHelper
+    private val smartMessageParser: SmartMessageParser,
+    private val matcherEngine: TransactionMatcherEngine
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
     private val _filters = MutableStateFlow(FilterState())
-    private val _isCheckingSms = MutableStateFlow(false)
-    private val _smsMatches = MutableStateFlow<List<SmsMatchCandidate>>(emptyList())
-    private val _showSmsReviewSheet = MutableStateFlow(false)
-    private val _contactSuggestions = MutableStateFlow<List<String>>(emptyList())
-    val contactSuggestions: StateFlow<List<String>> = _contactSuggestions.asStateFlow()
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private var hasRunResumeCheck = false
-
     private val debouncedQuery = _searchQuery.debounce(120)
+
+    private data class ProcessedEntries(
+        val entries: List<TrackerEntry>,
+        val totalCount: Int,
+        val summary: DashboardSummary,
+        val todayStartEpochMs: Long
+    )
 
     private val processedDataFlow = combine(
         trackerRepository.observeEntries(),
@@ -104,11 +107,10 @@ class HomeViewModel(
         debouncedQuery,
         _filters
     ) { allEntries, settings, query, filters ->
-        val nowMs = System.currentTimeMillis()
         val zoneId = ZoneId.systemDefault()
+        val todayStartMs = LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val currentMonth = YearMonth.now(zoneId)
 
-        // Summary reflects all visible entries (respecting Personal Lending toggle)
         val visibleBase = if (settings.showPersonalLending) {
             allEntries
         } else {
@@ -121,7 +123,7 @@ class HomeViewModel(
         var receivedThisMonth = 0.0
 
         for (entry in visibleBase) {
-            val effStatus = entry.effectiveStatus(nowMs, zoneId)
+            val effStatus = entry.effectiveStatusAtDayStart(todayStartMs)
             if (effStatus.isOpen) {
                 totalPending += entry.remainingAmount
                 pendingCount++
@@ -148,7 +150,7 @@ class HomeViewModel(
 
         val trimmed = query.trim().lowercase()
         val filtered = visibleBase.filter { entry ->
-            val effStatus = entry.effectiveStatus(nowMs, zoneId)
+            val effStatus = entry.effectiveStatusAtDayStart(todayStartMs)
             if (filters.selectedType != null && entry.type != filters.selectedType) return@filter false
             if (filters.selectedStatus != null && effStatus != filters.selectedStatus) return@filter false
             if (filters.selectedCategory != null && !entry.category.equals(filters.selectedCategory, ignoreCase = true)) {
@@ -167,8 +169,8 @@ class HomeViewModel(
             true
         }
 
-        val sorted = sortEntries(filtered, filters.sortColumn, filters.sortDirection, nowMs, zoneId)
-        Triple(sorted, visibleBase.size, summary)
+        val sorted = sortEntries(filtered, filters.sortColumn, filters.sortDirection, todayStartMs)
+        ProcessedEntries(sorted, visibleBase.size, summary, todayStartMs)
     }.flowOn(Dispatchers.Default)
 
     private val referenceDataFlow = combine(
@@ -179,47 +181,26 @@ class HomeViewModel(
         Triple(platforms, categories, accounts)
     }
 
-    private val smsUiFlow = combine(
-        _isCheckingSms,
-        _smsMatches,
-        _showSmsReviewSheet
-    ) { checking, matches, show ->
-        Triple(checking, matches, show)
-    }
-
     val uiState: StateFlow<HomeUiState> = combine(
         processedDataFlow,
         referenceDataFlow,
         settingsRepository.settings,
         _searchQuery,
-        _filters,
-        smsUiFlow
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val data = values[0] as Triple<List<TrackerEntry>, Int, DashboardSummary>
-        @Suppress("UNCHECKED_CAST")
-        val refs = values[1] as Triple<List<PlatformSuggestion>, List<CategoryItem>, List<AccountItem>>
-        val settings = values[2] as AppSettings
-        val query = values[3] as String
-        val filters = values[4] as FilterState
-        @Suppress("UNCHECKED_CAST")
-        val sms = values[5] as Triple<Boolean, List<SmsMatchCandidate>, Boolean>
-
+        _filters
+    ) { data, refs, settings, query, filters ->
         val viewMode = if (settings.preferredViewMode == ViewMode.CARD.name) ViewMode.CARD else ViewMode.TABLE
         HomeUiState(
             settings = settings,
-            entries = data.first,
-            totalEntriesCount = data.second,
-            summary = data.third,
+            entries = data.entries,
+            totalEntriesCount = data.totalCount,
+            summary = data.summary,
+            todayStartEpochMs = data.todayStartEpochMs,
             platforms = refs.first,
             categories = refs.second,
             accounts = refs.third,
             searchQuery = query,
             filters = filters,
             viewMode = viewMode,
-            isCheckingSms = sms.first,
-            smsMatches = sms.second,
-            showSmsReviewSheet = sms.third,
             isLoading = false
         )
     }.stateIn(
@@ -286,6 +267,37 @@ class HomeViewModel(
         }
     }
 
+    /**
+     * Parses pasted clipboard text or shared SMS/email/WhatsApp text completely offline
+     * on Dispatchers.Default, and checks whether it matches an existing open entry.
+     */
+    suspend fun parseMessageOffline(rawText: String): SmartParseOutcome = withContext(Dispatchers.Default) {
+        val state = uiState.value
+        val knownPlatforms = state.platforms.map { it.name }
+        val parsed = smartMessageParser.parse(
+            rawText = rawText,
+            knownPlatforms = knownPlatforms,
+            savedAccounts = state.accounts
+        ).copy(
+            messageHash = Hashing.sha256Hex(rawText.trim())
+        )
+
+        val openEntries = trackerRepository.getOpenEntriesOnce()
+        val matched = if (openEntries.isNotEmpty() && rawText.isNotBlank()) {
+            val message = IncomingMessage(
+                sender = parsed.platformOrPerson.orEmpty(),
+                body = rawText,
+                timestampMs = parsed.dateEpochMs ?: System.currentTimeMillis(),
+                hash = parsed.messageHash.orEmpty()
+            )
+            matcherEngine.findMatches(listOf(message), openEntries, emptySet()).firstOrNull()
+        } else {
+            null
+        }
+
+        SmartParseOutcome(parsed = parsed, matchedOpenEntry = matched)
+    }
+
     fun saveEntry(entry: TrackerEntry) {
         viewModelScope.launch {
             val normalized = if (entry.status == EntryStatus.RECEIVED) {
@@ -326,103 +338,6 @@ class HomeViewModel(
         }
     }
 
-    fun loadContactSuggestions(query: String = "") {
-        viewModelScope.launch {
-            val settings = settingsRepository.currentSettings()
-            if (settings.contactsPickerEnabled && contactsHelper.hasPermission()) {
-                _contactSuggestions.value = contactsHelper.loadContactNames(query)
-            } else {
-                _contactSuggestions.value = emptyList()
-            }
-        }
-    }
-
-    fun canReadSms(): Boolean = messageSource.isAvailable()
-
-    fun canReadContacts(): Boolean = contactsHelper.hasPermission()
-
-    fun maybeCheckSmsOnResume() {
-        if (hasRunResumeCheck) return
-        viewModelScope.launch {
-            val settings = settingsRepository.currentSettings()
-            if (settings.smsAutoCheckEnabled && settings.smsCheckOnResume && messageSource.isAvailable()) {
-                hasRunResumeCheck = true
-                runSmsCheck(silentIfEmpty = true)
-            }
-        }
-    }
-
-    fun runSmsCheck(silentIfEmpty: Boolean = false) {
-        if (_isCheckingSms.value) return
-        viewModelScope.launch {
-            if (!messageSource.isAvailable()) {
-                _events.emit("SMS permission is required to scan messages.")
-                return@launch
-            }
-            _isCheckingSms.value = true
-            try {
-                val matches = withContext(Dispatchers.IO) {
-                    val openEntries = trackerRepository.getOpenEntriesOnce()
-                    if (openEntries.isEmpty()) return@withContext emptyList()
-                    val earliestEntry = openEntries.minOf { it.entryDate }
-                    val lookbackFloor = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(180)
-                    val sinceMs = minOf(earliestEntry - TimeUnit.DAYS.toMillis(2), System.currentTimeMillis())
-                        .coerceAtLeast(lookbackFloor)
-
-                    val messages = messageSource.fetchRecentMessages(sinceEpochMs = sinceMs, maxCount = 500)
-                    val ignored = trackerRepository.getIgnoredSmsHashes()
-                    matcherEngine.findMatches(messages, openEntries, ignored)
-                }
-
-                _smsMatches.value = matches
-                if (matches.isNotEmpty()) {
-                    _showSmsReviewSheet.value = true
-                } else if (!silentIfEmpty) {
-                    _events.emit("No new refund or cashback matches found.")
-                }
-            } finally {
-                _isCheckingSms.value = false
-            }
-        }
-    }
-
-    fun confirmSmsMatch(candidate: SmsMatchCandidate) {
-        viewModelScope.launch {
-            val amount = candidate.extractedAmount ?: candidate.entry.expectedAmount
-            trackerRepository.markReceived(
-                entryId = candidate.entry.id,
-                actualAmount = amount,
-                receivedDateMs = candidate.messageTimestampMs,
-                matchedSmsHash = candidate.smsHash
-            )
-            removeSmsCandidate(candidate.smsHash)
-            _events.emit("Updated ${candidate.entry.formattedId} from SMS match")
-        }
-    }
-
-    fun ignoreSmsMatch(candidate: SmsMatchCandidate) {
-        viewModelScope.launch {
-            trackerRepository.ignoreSmsHash(candidate.smsHash)
-            removeSmsCandidate(candidate.smsHash)
-        }
-    }
-
-    fun dismissSmsMatchAfterEdit(smsHash: String) {
-        removeSmsCandidate(smsHash)
-    }
-
-    fun dismissSmsReviewSheet() {
-        _showSmsReviewSheet.value = false
-    }
-
-    private fun removeSmsCandidate(smsHash: String) {
-        val remaining = _smsMatches.value.filterNot { it.smsHash == smsHash }
-        _smsMatches.value = remaining
-        if (remaining.isEmpty()) {
-            _showSmsReviewSheet.value = false
-        }
-    }
-
     suspend fun importAttachment(uri: Uri): Result<String> = runCatching {
         attachmentStorage.importFromUri(uri)
     }
@@ -447,14 +362,13 @@ class HomeViewModel(
         list: List<TrackerEntry>,
         column: SortColumn,
         direction: SortDirection,
-        nowMs: Long,
-        zoneId: ZoneId
+        todayStartMs: Long
     ): List<TrackerEntry> {
         val comparator: Comparator<TrackerEntry> = when (column) {
             SortColumn.PLATFORM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.platformOrPerson }
             SortColumn.ID -> compareBy { it.id }
             SortColumn.TYPE -> compareBy { it.type.label }
-            SortColumn.STATUS -> compareBy { it.effectiveStatus(nowMs, zoneId).ordinal }
+            SortColumn.STATUS -> compareBy { it.effectiveStatusAtDayStart(todayStartMs).ordinal }
             SortColumn.EXPECTED -> compareBy { it.expectedAmount }
             SortColumn.ACTUAL -> compareBy { it.actualAmount ?: -1.0 }
             SortColumn.VARIANCE -> compareBy { it.variance ?: Double.MIN_VALUE }

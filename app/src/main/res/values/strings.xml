@@ -3,13 +3,7 @@
     <!-- Configurable app name: edit here to rebrand easily -->
     <string name="app_name">PayBack Tracker</string>
     <string name="brand_credit">Created by Roniapps</string>
-
-    <!-- Just-in-time permission rationale copy -->
-    <string name="rationale_sms_title">On-Device SMS Check</string>
-    <string name="rationale_sms_body">Used strictly on your device to match refund/cashback confirmations using Order ID, PNR, amount, or account ending. No SMS is ever uploaded or stored outside your phone.</string>
-
-    <string name="rationale_contacts_title">Optional Contacts Lookup</string>
-    <string name="rationale_contacts_body">Used only to pick a person\'s name when tracking money lent. Contacts are never read in the background or exported.</string>
+    <string name="share_action_label">Track Refund / Cashback</string>
 
     <!-- Unencrypted CSV warning -->
     <string name="csv_warning_title">Export Unencrypted CSV?</string>
@@ -17,5 +11,5 @@
 
     <!-- Right to Erase confirmation -->
     <string name="erase_warning_title">Delete All Local Data?</string>
-    <string name="erase_warning_body">This permanently deletes all tracked entries, accounts, custom platforms, categories, encrypted proof attachments, ignored SMS hashes, and settings, then resets your hardware-backed encryption keys. This action cannot be undone.</string>
+    <string name="erase_warning_body">This permanently deletes all tracked entries, accounts, custom platforms, categories, encrypted proof attachments, ignored message hashes, and settings, then resets your hardware-backed encryption keys. This action cannot be undone.</string>
 </resources>

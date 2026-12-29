@@ -4,26 +4,58 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist return arrow encircling a subtle check mark -->
+
+    <!-- Minimal rounded wallet/card body centered inside the 66dp safe zone -->
+    <path
+        android:fillColor="#F4F8F9"
+        android:pathData="M34,34 H66 A6,6 0 0,1 72,40 V59 A6,6 0 0,1 66,65 H34 A6,6 0 0,1 28,59 V40 A6,6 0 0,1 34,34 Z" />
+
+    <!-- Accent teal stripe across top of card -->
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M28,40.5 H72 V45.5 H28 Z" />
+
+    <!-- Crisp geometric Rupee (₹) mark on card -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M34,54 A20,20 0 1,1 54,74"
-        android:strokeColor="#F5F6F8"
+        android:pathData="M37.5,51 H47.5 M37.5,54.8 H47.5 M40.8,51 C45.2,51 45.2,57.5 39.2,57.5 L46.2,61.6"
+        android:strokeColor="#0D2429"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="5.5" />
+        android:strokeWidth="2.5" />
+
+    <!-- Subtle minimalist ledger lines -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M27,50 L34,58 L42,50"
-        android:strokeColor="#F5F6F8"
+        android:pathData="M53,53 H64 M53,58 H60"
+        android:strokeColor="#A7BFC4"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="5.5" />
+        android:strokeWidth="2.2" />
+
+    <!-- Dark circular badge separating the return arrow cleanly from the card -->
+    <path
+        android:fillColor="#0C262C"
+        android:pathData="M67,52 A13,13 0 1,1 66.99,52 Z" />
+    <!-- Subtle inner teal ring border -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M46,54 L52,60 L64,47"
-        android:strokeColor="#9AA4B2"
+        android:pathData="M67,53 A12,12 0 1,1 66.99,53 Z"
+        android:strokeColor="#1D4D57"
+        android:strokeWidth="1.2" />
+
+    <!-- Clean circular return arrow centered at (67, 65), radius 7.4 -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M60.2,62 A7.4,7.4 0 1,1 63.2,71.4"
+        android:strokeColor="#2DD4BF"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="5" />
+        android:strokeWidth="2.8" />
+    <!-- Crisp triangular arrowhead pointing up-left along the arc -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M57.6,66.2 L58.9,58.6 L64.5,62.4 Z" />
+    <!-- Minimal center spark dot -->
+    <path
+        android:fillColor="#F4F8F9"
+        android:pathData="M67,63.6 A1.4,1.4 0 1,1 66.99,63.6 Z" />
 </vector>

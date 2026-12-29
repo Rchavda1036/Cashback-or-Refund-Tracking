@@ -1,16 +1,13 @@
 package com.roniapps.paybacktracker.ui.home
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,12 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,52 +67,47 @@ import com.roniapps.paybacktracker.domain.model.TrackerEntry
 import com.roniapps.paybacktracker.domain.model.ViewMode
 import com.roniapps.paybacktracker.ui.components.AppIcons
 import com.roniapps.paybacktracker.ui.components.Formatters
-import com.roniapps.paybacktracker.ui.components.PermissionRationaleDialog
 import com.roniapps.paybacktracker.ui.theme.ANIM_DURATION_MS
+import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
+    pendingSharedText: String? = null,
+    onSharedTextConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val contactSuggestions by viewModel.contactSuggestions.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
+    var initialParseOutcome by remember { mutableStateOf<SmartParseOutcome?>(null) }
+    var autoPasteOnOpen by remember { mutableStateOf(false) }
     var showAddEditSheet by remember { mutableStateOf(false) }
     var selectedEntryForActions by remember { mutableStateOf<TrackerEntry?>(null) }
-    var pendingSmsHashForEdit by remember { mutableStateOf<String?>(null) }
-
-    var showSmsRationale by remember { mutableStateOf(false) }
-    var showContactsRationale by remember { mutableStateOf(false) }
 
     var showTypeMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showCategoryMenu by remember { mutableStateOf(false) }
 
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.runSmsCheck(silentIfEmpty = false)
-        }
-    }
-
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.loadContactSuggestions()
-        }
-    }
-
     LaunchedEffect(Unit) {
-        viewModel.maybeCheckSmsOnResume()
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    // Consume ACTION_SEND shared message text offline and open Add Entry sheet pre-filled
+    LaunchedEffect(pendingSharedText) {
+        val text = pendingSharedText?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+            val outcome = viewModel.parseMessageOffline(text)
+            editingEntry = null
+            initialParseOutcome = outcome
+            autoPasteOnOpen = false
+            showAddEditSheet = true
+            onSharedTextConsumed()
         }
     }
 
@@ -138,37 +130,22 @@ fun HomeScreen(
                     )
                 },
                 actions = {
-                    if (state.settings.smsAutoCheckEnabled) {
-                        if (state.isCheckingSms) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        } else {
-                            TextButton(
-                                onClick = {
-                                    if (viewModel.canReadSms()) {
-                                        viewModel.runSmsCheck(silentIfEmpty = false)
-                                    } else {
-                                        showSmsRationale = true
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.SmsCheck,
-                                    contentDescription = "Check SMS",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Check SMS", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                    TextButton(
+                        onClick = {
+                            editingEntry = null
+                            initialParseOutcome = null
+                            autoPasteOnOpen = true
+                            showAddEditSheet = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Paste,
+                            contentDescription = "Paste SMS",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Paste SMS", style = MaterialTheme.typography.labelMedium)
                     }
 
                     IconButton(onClick = viewModel::toggleViewMode) {
@@ -190,11 +167,16 @@ fun HomeScreen(
             FloatingActionButton(
                 onClick = {
                     editingEntry = null
-                    pendingSmsHashForEdit = null
+                    initialParseOutcome = null
+                    autoPasteOnOpen = false
                     showAddEditSheet = true
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 1.dp,
+                    pressedElevation = 2.dp
+                ),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add entry")
@@ -278,7 +260,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp)
             )
 
-            // Horizontal Filter Chips (Type, Status, Category)
+            // Horizontal Filter Chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -287,7 +269,6 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Type Filter
                 Box {
                     FilterChip(
                         selected = state.filters.selectedType != null,
@@ -317,7 +298,6 @@ fun HomeScreen(
                     }
                 }
 
-                // Status Filter
                 Box {
                     FilterChip(
                         selected = state.filters.selectedStatus != null,
@@ -347,7 +327,6 @@ fun HomeScreen(
                     }
                 }
 
-                // Category Filter
                 Box {
                     FilterChip(
                         selected = state.filters.selectedCategory != null,
@@ -389,22 +368,26 @@ fun HomeScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
-            // Main Content: Smooth 180ms toggle between Compact Table and Minimal Cards
             if (!state.isLoading && state.entries.isEmpty()) {
                 EmptyTrackerState(
                     hasFilters = state.filters.hasActiveFilter || state.searchQuery.isNotEmpty(),
                     onResetFilters = viewModel::clearFilters,
                     onAddClick = {
                         editingEntry = null
+                        initialParseOutcome = null
+                        autoPasteOnOpen = false
                         showAddEditSheet = true
                     }
                 )
             } else {
+                // Pure GPU-composited fade+scale transition (180–250ms ease-out)
                 AnimatedContent(
                     targetState = state.viewMode,
                     transitionSpec = {
-                        fadeIn(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing))
+                        (fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized))) togetherWith
+                            (fadeOut(tween(150, easing = EaseOutEmphasized)) +
+                                scaleOut(targetScale = 0.985f, animationSpec = tween(150, easing = EaseOutEmphasized)))
                     },
                     label = "view_mode_toggle",
                     modifier = Modifier.weight(1f)
@@ -412,6 +395,7 @@ fun HomeScreen(
                     when (mode) {
                         ViewMode.TABLE -> CompactTableView(
                             entries = state.entries,
+                            todayStartEpochMs = state.todayStartEpochMs,
                             settings = state.settings,
                             sortColumn = state.filters.sortColumn,
                             sortDirection = state.filters.sortDirection,
@@ -420,6 +404,7 @@ fun HomeScreen(
                         )
                         ViewMode.CARD -> MinimalCardView(
                             entries = state.entries,
+                            todayStartEpochMs = state.todayStartEpochMs,
                             settings = state.settings,
                             onCardClick = { selectedEntryForActions = it },
                             onQuickMarkReceived = { viewModel.markReceived(it) }
@@ -430,7 +415,6 @@ fun HomeScreen(
         }
     }
 
-    // Bottom Sheets
     selectedEntryForActions?.let { entry ->
         EntryQuickActionSheet(
             entry = entry,
@@ -441,7 +425,8 @@ fun HomeScreen(
             onMarkReceived = { viewModel.markReceived(it) },
             onEdit = {
                 editingEntry = it
-                pendingSmsHashForEdit = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
                 showAddEditSheet = true
             },
             onDelete = viewModel::deleteEntry,
@@ -452,79 +437,29 @@ fun HomeScreen(
     if (showAddEditSheet) {
         AddEditEntrySheet(
             initialEntry = editingEntry,
+            initialParseOutcome = initialParseOutcome,
+            autoPasteOnOpen = autoPasteOnOpen,
             settings = state.settings,
             platforms = state.platforms,
             categories = state.categories,
             accounts = state.accounts,
-            contactSuggestions = contactSuggestions,
-            onQueryContacts = viewModel::loadContactSuggestions,
-            onRequestContactsPermission = {
-                if (viewModel.canReadContacts()) {
-                    viewModel.loadContactSuggestions()
-                } else {
-                    showContactsRationale = true
-                }
-            },
+            onParseMessage = viewModel::parseMessageOffline,
             onImportAttachment = viewModel::importAttachment,
             onDeleteAttachment = viewModel::deleteAttachment,
             onAddCustomCategory = viewModel::addCustomCategory,
             onSave = { saved ->
                 viewModel.saveEntry(saved)
-                pendingSmsHashForEdit?.let { viewModel.dismissSmsMatchAfterEdit(it) }
-                pendingSmsHashForEdit = null
                 showAddEditSheet = false
                 editingEntry = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
             },
             onDismiss = {
                 showAddEditSheet = false
                 editingEntry = null
-                pendingSmsHashForEdit = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
             }
-        )
-    }
-
-    if (state.showSmsReviewSheet && state.smsMatches.isNotEmpty()) {
-        SmsReviewSheet(
-            matches = state.smsMatches,
-            currencySymbol = state.settings.currencySymbol,
-            onMarkReceived = viewModel::confirmSmsMatch,
-            onEditFirst = { candidate ->
-                viewModel.dismissSmsReviewSheet()
-                pendingSmsHashForEdit = candidate.smsHash
-                editingEntry = candidate.entry.copy(
-                    actualAmount = candidate.extractedAmount ?: candidate.entry.actualAmount,
-                    receivedDate = candidate.messageTimestampMs,
-                    status = candidate.suggestedStatus,
-                    matchedSmsHash = candidate.smsHash
-                )
-                showAddEditSheet = true
-            },
-            onIgnore = viewModel::ignoreSmsMatch,
-            onDismiss = viewModel::dismissSmsReviewSheet
-        )
-    }
-
-    if (showSmsRationale) {
-        PermissionRationaleDialog(
-            title = stringResource(R.string.rationale_sms_title),
-            body = stringResource(R.string.rationale_sms_body),
-            onConfirm = {
-                showSmsRationale = false
-                smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
-            },
-            onDismiss = { showSmsRationale = false }
-        )
-    }
-
-    if (showContactsRationale) {
-        PermissionRationaleDialog(
-            title = stringResource(R.string.rationale_contacts_title),
-            body = stringResource(R.string.rationale_contacts_body),
-            onConfirm = {
-                showContactsRationale = false
-                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-            },
-            onDismiss = { showContactsRationale = false }
         )
     }
 }
@@ -587,7 +522,7 @@ private fun EmptyTrackerState(
                 text = if (hasFilters) {
                     "Try clearing your search or filters."
                 } else {
-                    "Tap + to log a cashback, refund, voucher, or money lent. Only 4 fields required."
+                    "Tap + to add manually, use Paste SMS, or share any refund message directly to PayBack Tracker."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -27,16 +27,9 @@ data class TrackerEntry(
     val formattedId: String
         get() = "#${id.toString().padStart(3, '0')}"
 
-    /**
-     * Variance calculated as (expected - actual) when an actual received amount is present.
-     * Positive means short-received; negative means received more than expected.
-     */
     val variance: Double?
         get() = actualAmount?.let { expectedAmount - it }
 
-    /**
-     * Remaining expected amount to receive for open/partial entries.
-     */
     val remainingAmount: Double
         get() = when {
             status == EntryStatus.RECEIVED || status == EntryStatus.EXPIRED_CLOSED -> 0.0
@@ -44,23 +37,29 @@ data class TrackerEntry(
             else -> expectedAmount.coerceAtLeast(0.0)
         }
 
+    /**
+     * Zero-allocation fast path for 60/120fps scrolling lists when caller passes cached [todayStartEpochMs].
+     */
+    fun effectiveStatusAtDayStart(todayStartEpochMs: Long): EntryStatus {
+        return when {
+            status == EntryStatus.OVERDUE -> EntryStatus.OVERDUE
+            (status == EntryStatus.PENDING || status == EntryStatus.PROCESSING) &&
+                dueDate != null && dueDate < todayStartEpochMs -> EntryStatus.OVERDUE
+            else -> status
+        }
+    }
+
     fun isPastDue(
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): Boolean {
         val due = dueDate ?: return false
         if (!status.isOpen) return false
-        val todayStart = LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val nowStart = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val referenceStart = if (nowEpochMs > 0L) nowStart else todayStart
-        return due < referenceStart
+        return due < nowStart
     }
 
-    /**
-     * Automatically surfaces OVERDUE status if an open entry has passed its due date,
-     * while preserving explicit terminal states (RECEIVED, EXPIRED_CLOSED) and DISPUTED / PARTIALLY_RECEIVED.
-     */
     fun effectiveStatus(
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
@@ -86,9 +85,6 @@ data class AccountItem(
     val last4: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 ) {
-    /**
-     * Display label shown in selectors and saved onto entries, e.g., "HDFC Savings ••4821".
-     */
     val displayLabel: String
         get() = if (!last4.isNullOrBlank()) "$nickname ••$last4" else nickname
 }

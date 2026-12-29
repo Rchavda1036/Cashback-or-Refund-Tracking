@@ -17,7 +17,7 @@ import java.io.File
 
 /**
  * Stores all modular settings and user preferences encrypted at rest using AES-256-GCM
- * via [KeystoreCryptoManager], inside app-private noBackupFilesDir.
+ * via [KeystoreCryptoManager]. Disk I/O and decryption run strictly off the main thread.
  */
 class EncryptedPreferencesRepository(
     context: Context,
@@ -32,10 +32,30 @@ class EncryptedPreferencesRepository(
     }
     private val mutex = Mutex()
 
-    private val _settings = MutableStateFlow(loadInitial())
+    private val _settings = MutableStateFlow(AppSettings())
     override val settings: Flow<AppSettings> = _settings.asStateFlow()
 
-    override suspend fun currentSettings(): AppSettings = _settings.value
+    @Volatile
+    private var loaded = false
+
+    suspend fun loadFromDisk() = mutex.withLock {
+        if (loaded) return@withLock
+        val decoded = withContext(Dispatchers.IO) {
+            if (!prefsFile.exists()) return@withContext AppSettings()
+            runCatching {
+                val encrypted = prefsFile.readBytes()
+                val plainJson = String(cryptoManager.decryptBytes(encrypted), Charsets.UTF_8)
+                json.decodeFromString<AppSettings>(plainJson)
+            }.getOrElse { AppSettings() }
+        }
+        _settings.value = decoded
+        loaded = true
+    }
+
+    override suspend fun currentSettings(): AppSettings {
+        if (!loaded) loadFromDisk()
+        return _settings.value
+    }
 
     override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
         mutex.withLock {
@@ -44,6 +64,7 @@ class EncryptedPreferencesRepository(
                 persistLocked(updated)
             }
             _settings.value = updated
+            loaded = true
         }
     }
 
@@ -54,16 +75,8 @@ class EncryptedPreferencesRepository(
                 if (tempFile.exists()) tempFile.delete()
             }
             _settings.value = AppSettings()
+            loaded = true
         }
-    }
-
-    private fun loadInitial(): AppSettings {
-        if (!prefsFile.exists()) return AppSettings()
-        return runCatching {
-            val encrypted = prefsFile.readBytes()
-            val plainJson = String(cryptoManager.decryptBytes(encrypted), Charsets.UTF_8)
-            json.decodeFromString<AppSettings>(plainJson)
-        }.getOrElse { AppSettings() }
     }
 
     private fun persistLocked(value: AppSettings) {

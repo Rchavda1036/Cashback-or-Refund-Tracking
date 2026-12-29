@@ -1,15 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Optional, just-in-time permissions requested ONLY when the user enables the feature in Settings. -->
-    <!-- No network or storage permissions are declared anywhere in this app. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
-
-    <!-- Allow installation on tablets and Wi-Fi-only devices without cellular hardware. -->
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
+    <!-- Zero sensitive permissions: no READ_SMS, RECEIVE_SMS, READ_CONTACTS, -->
+    <!-- BIND_NOTIFICATION_LISTENER_SERVICE, Accessibility, or network permissions. -->
 
     <application
         android:name=".PayBackApplication"
@@ -18,6 +11,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.PayBackTracker">
@@ -25,10 +19,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Offline Smart Share Parser: receive selected SMS, email, or WhatsApp text. -->
+            <intent-filter android:label="@string/share_action_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

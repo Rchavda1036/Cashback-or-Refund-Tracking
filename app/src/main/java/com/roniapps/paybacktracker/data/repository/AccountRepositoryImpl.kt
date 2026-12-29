@@ -9,30 +9,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountRepositoryImpl(
-    private val databaseFlow: StateFlow<AppDatabase>,
+    private val databaseFlow: StateFlow<AppDatabase?>,
     private val fieldEncryptor: FieldEncryptor
 ) : AccountRepository {
 
-    private val db: AppDatabase get() = databaseFlow.value
+    private suspend fun requireDb(): AppDatabase = databaseFlow.filterNotNull().first()
 
     override fun observeAccounts(): Flow<List<AccountItem>> {
         return databaseFlow
+            .filterNotNull()
             .flatMapLatest { database -> database.accountDao().observeAll() }
             .map { list -> list.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
     }
 
     override suspend fun getAllAccountsOnce(): List<AccountItem> = withContext(Dispatchers.IO) {
-        db.accountDao().getAllOnce().map { it.toDomain() }
+        requireDb().accountDao().getAllOnce().map { it.toDomain() }
     }
 
     override suspend fun upsertAccount(account: AccountItem): Long = withContext(Dispatchers.IO) {
-        // Enforce storing at most 4 numeric digits — never full card numbers, CVVs, or PINs.
         val sanitizedLast4 = account.last4
             ?.filter { it.isDigit() }
             ?.takeIf { it.isNotEmpty() }
@@ -42,7 +46,7 @@ class AccountRepositoryImpl(
         val sanitizedNickname = account.nickname.trim()
         require(sanitizedNickname.isNotEmpty()) { "Account nickname cannot be empty." }
 
-        db.accountDao().insert(
+        requireDb().accountDao().insert(
             AccountEntity(
                 id = account.id,
                 nickname = sanitizedNickname,
@@ -54,7 +58,7 @@ class AccountRepositoryImpl(
     }
 
     override suspend fun deleteAccount(id: Long) = withContext(Dispatchers.IO) {
-        db.accountDao().deleteById(id)
+        requireDb().accountDao().deleteById(id)
     }
 
     private fun AccountEntity.toDomain(): AccountItem = AccountItem(

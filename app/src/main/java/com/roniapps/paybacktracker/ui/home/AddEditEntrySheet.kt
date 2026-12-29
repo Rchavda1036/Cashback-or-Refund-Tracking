@@ -1,15 +1,17 @@
 package com.roniapps.paybacktracker.ui.home
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +63,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,12 +76,16 @@ import com.roniapps.paybacktracker.domain.model.CategoryItem
 import com.roniapps.paybacktracker.domain.model.EntryStatus
 import com.roniapps.paybacktracker.domain.model.EntryType
 import com.roniapps.paybacktracker.domain.model.PlatformSuggestion
+import com.roniapps.paybacktracker.domain.model.SmsMatchCandidate
 import com.roniapps.paybacktracker.domain.model.TrackerEntry
 import com.roniapps.paybacktracker.ui.components.AppIcons
 import com.roniapps.paybacktracker.ui.components.Formatters
 import com.roniapps.paybacktracker.ui.theme.ANIM_DURATION_MS
+import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private enum class DateFieldTarget { ENTRY, DUE, RECEIVED, EXPIRY }
@@ -85,13 +94,13 @@ private enum class DateFieldTarget { ENTRY, DUE, RECEIVED, EXPIRY }
 @Composable
 fun AddEditEntrySheet(
     initialEntry: TrackerEntry?,
+    initialParseOutcome: SmartParseOutcome? = null,
+    autoPasteOnOpen: Boolean = false,
     settings: AppSettings,
     platforms: List<PlatformSuggestion>,
     categories: List<CategoryItem>,
     accounts: List<AccountItem>,
-    contactSuggestions: List<String>,
-    onQueryContacts: (String) -> Unit,
-    onRequestContactsPermission: () -> Unit,
+    onParseMessage: suspend (String) -> SmartParseOutcome,
     onImportAttachment: suspend (Uri) -> Result<String>,
     onDeleteAttachment: suspend (String?) -> Unit,
     onAddCustomCategory: (String) -> Unit,
@@ -100,7 +109,21 @@ fun AddEditEntrySheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val isEditing = initialEntry != null && initialEntry.id > 0L
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    var activeEntryId by remember(initialEntry) { mutableStateOf(initialEntry?.id ?: 0L) }
+    var matchedOpenCandidate by remember(initialParseOutcome) {
+        mutableStateOf<SmsMatchCandidate?>(initialParseOutcome?.matchedOpenEntry)
+    }
+    var parseBannerText by remember(initialParseOutcome) {
+        mutableStateOf(
+            initialParseOutcome?.parsed?.takeIf { it.hasAnyField }?.let { parsed ->
+                "Auto-filled from shared message: ${parsed.summaryLabels().joinToString(", ")}"
+            }
+        )
+    }
+    val isEditing = activeEntryId > 0L
 
     val availableTypes = remember(settings.showPersonalLending, initialEntry?.type) {
         EntryType.entries.filter {
@@ -108,11 +131,9 @@ fun AddEditEntrySheet(
         }
     }
 
-    // 4 Mandatory fields
     var type by remember(initialEntry) {
         mutableStateOf(
-            initialEntry?.type?.takeIf { it in availableTypes }
-                ?: EntryType.REFUND
+            initialEntry?.type?.takeIf { it in availableTypes } ?: EntryType.REFUND
         )
     }
     var platformOrPerson by remember(initialEntry) {
@@ -124,8 +145,6 @@ fun AddEditEntrySheet(
     var status by remember(initialEntry) {
         mutableStateOf(initialEntry?.status ?: EntryStatus.PENDING)
     }
-
-    // Optional fields (governed by Visible Modules)
     var category by remember(initialEntry) {
         mutableStateOf(initialEntry?.category.orEmpty())
     }
@@ -159,6 +178,9 @@ fun AddEditEntrySheet(
     var attachmentPath by remember(initialEntry) {
         mutableStateOf(initialEntry?.attachmentPath)
     }
+    var matchedSmsHash by remember(initialEntry) {
+        mutableStateOf(initialEntry?.matchedSmsHash)
+    }
     var newTempAttachmentPath by remember { mutableStateOf<String?>(null) }
 
     var showOptionalFields by remember(initialEntry) {
@@ -183,6 +205,92 @@ fun AddEditEntrySheet(
     var errorText by remember { mutableStateOf<String?>(null) }
     var isImportingAttachment by remember { mutableStateOf(false) }
 
+    fun applyParsedOutcome(outcome: SmartParseOutcome, sourceLabel: String) {
+        val parsed = outcome.parsed
+        if (!parsed.hasAnyField) {
+            parseBannerText = "No refund, amount, or order details detected in $sourceLabel."
+            matchedOpenCandidate = null
+            return
+        }
+        parsed.type?.takeIf { it in availableTypes }?.let { type = it }
+        parsed.platformOrPerson?.let { platformOrPerson = it }
+        parsed.amount?.let { amt ->
+            val formatted = Formatters.formatEditableAmount(amt)
+            if (expectedAmountText.isBlank() || activeEntryId == 0L) {
+                expectedAmountText = formatted
+            }
+            if (parsed.suggestedStatus == EntryStatus.RECEIVED || parsed.suggestedStatus == EntryStatus.PARTIALLY_RECEIVED) {
+                actualAmountText = formatted
+            }
+        }
+        parsed.suggestedStatus?.let { st ->
+            status = st
+            if (st == EntryStatus.RECEIVED || st == EntryStatus.PARTIALLY_RECEIVED) {
+                receivedDate = parsed.dateEpochMs ?: Formatters.todayStartEpochMs()
+            }
+        }
+        parsed.referenceId?.let { referenceId = it }
+        parsed.supportId?.let { supportId = it }
+        parsed.matchedAccountLabel?.let { receiveInAccount = it }
+        parsed.dateEpochMs?.let { entryDate = it }
+        parsed.messageHash?.let { matchedSmsHash = it }
+
+        if (parsed.referenceId != null || parsed.supportId != null || parsed.matchedAccountLabel != null || actualAmountText.isNotBlank()) {
+            showOptionalFields = true
+        }
+        showPlatformSuggestions = false
+        errorText = null
+        matchedOpenCandidate = outcome.matchedOpenEntry
+        parseBannerText = "Auto-filled from $sourceLabel: ${parsed.summaryLabels().joinToString(", ")}"
+    }
+
+    LaunchedEffect(initialParseOutcome) {
+        if (initialParseOutcome != null && initialParseOutcome.parsed.hasAnyField) {
+            applyParsedOutcome(initialParseOutcome, "shared message")
+        }
+    }
+
+    LaunchedEffect(autoPasteOnOpen) {
+        if (autoPasteOnOpen) {
+            val clipText = clipboard.getText()?.text.orEmpty()
+            if (clipText.isBlank()) {
+                parseBannerText = "Clipboard is empty. Copy an SMS, email, or WhatsApp message first."
+            } else {
+                val outcome = onParseMessage(clipText)
+                applyParsedOutcome(outcome, "clipboard")
+            }
+        }
+    }
+
+    // Native Android ContactsContract picker (ACTION_PICK) — requires ZERO READ_CONTACTS permission!
+    val contactPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+            scope.launch {
+                val name = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0)?.trim() else null
+                        }
+                    }.getOrNull()
+                }
+                if (!name.isNullOrBlank()) {
+                    platformOrPerson = name
+                    showPlatformSuggestions = false
+                    errorText = null
+                }
+            }
+        }
+    }
+
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -192,7 +300,6 @@ fun AddEditEntrySheet(
                 val result = onImportAttachment(uri)
                 isImportingAttachment = false
                 result.onSuccess { storedName ->
-                    // Remove an unsaved temp upload if replaced
                     newTempAttachmentPath?.let { onDeleteAttachment(it) }
                     newTempAttachmentPath = storedName
                     attachmentPath = storedName
@@ -203,25 +310,14 @@ fun AddEditEntrySheet(
         }
     }
 
-    LaunchedEffect(type, platformOrPerson, settings.contactsPickerEnabled) {
-        if (type == EntryType.MONEY_LENT && settings.contactsPickerEnabled) {
-            onQueryContacts(platformOrPerson)
-        }
-    }
-
-    val filteredSuggestions = remember(platformOrPerson, platforms, contactSuggestions, type, settings.contactsPickerEnabled) {
+    val filteredSuggestions = remember(platformOrPerson, platforms, type) {
         val q = platformOrPerson.trim().lowercase()
-        val base = if (type == EntryType.MONEY_LENT && settings.contactsPickerEnabled) {
-            contactSuggestions.map { PlatformSuggestion(name = it, groupName = "Contacts", isCustom = false) } +
-                platforms.filter { it.isCustom }
+        val base = if (type == EntryType.MONEY_LENT) {
+            platforms.filter { it.isCustom }
         } else {
             platforms
         }
-        val matches = if (q.isEmpty()) {
-            base.take(12)
-        } else {
-            base.filter { it.name.lowercase().contains(q) }.take(12)
-        }
+        val matches = if (q.isEmpty()) base.take(12) else base.filter { it.name.lowercase().contains(q) }.take(12)
         matches.distinctBy { it.name.lowercase() }
     }
 
@@ -230,9 +326,7 @@ fun AddEditEntrySheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            newTempAttachmentPath?.let { temp ->
-                scope.launch { onDeleteAttachment(temp) }
-            }
+            newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
             onDismiss()
         },
         sheetState = sheetState,
@@ -243,6 +337,7 @@ fun AddEditEntrySheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
+                .imePadding()
                 .navigationBarsPadding()
         ) {
             Row(
@@ -251,7 +346,7 @@ fun AddEditEntrySheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isEditing) "Edit Entry ${initialEntry?.formattedId.orEmpty()}" else "New Entry",
+                    text = if (isEditing) "Edit Entry #${activeEntryId.toString().padStart(3, '0')}" else "New Entry",
                     style = MaterialTheme.typography.titleMedium
                 )
                 IconButton(onClick = {
@@ -262,7 +357,108 @@ fun AddEditEntrySheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            // Offline Smart SMS Paste Button (zero permissions!)
+            OutlinedButton(
+                onClick = {
+                    val clipText = clipboard.getText()?.text.orEmpty()
+                    if (clipText.isBlank()) {
+                        parseBannerText = "Clipboard is empty. Copy an SMS, email, or WhatsApp message first."
+                    } else {
+                        scope.launch {
+                            val outcome = onParseMessage(clipText)
+                            applyParsedOutcome(outcome, "clipboard")
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = AppIcons.Paste,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Paste SMS / Message to Auto-Fill", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            if (parseBannerText != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = parseBannerText.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            // Optional match suggestion when pasted/shared text matches an existing open entry
+            matchedOpenCandidate?.let { candidate ->
+                if (candidate.entry.id != activeEntryId) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Matches ${candidate.entry.formattedId} · ${candidate.entry.platformOrPerson}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = candidate.reasonBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = {
+                                val existing = candidate.entry
+                                activeEntryId = existing.id
+                                type = existing.type
+                                platformOrPerson = existing.platformOrPerson
+                                category = existing.category
+                                expectedAmountText = Formatters.formatEditableAmount(existing.expectedAmount)
+                                actualAmountText = Formatters.formatEditableAmount(
+                                    candidate.extractedAmount ?: existing.expectedAmount
+                                )
+                                receiveInAccount = existing.receiveInAccount ?: receiveInAccount
+                                referenceId = existing.referenceId ?: referenceId
+                                supportId = existing.supportId ?: supportId
+                                entryDate = existing.entryDate
+                                dueDate = existing.dueDate
+                                receivedDate = candidate.messageTimestampMs
+                                expiryDate = existing.expiryDate
+                                notes = existing.notes.orEmpty()
+                                attachmentPath = existing.attachmentPath
+                                status = candidate.suggestedStatus
+                                matchedSmsHash = candidate.smsHash
+                                showOptionalFields = true
+                                matchedOpenCandidate = null
+                                parseBannerText = "Ready to update ${existing.formattedId} as ${candidate.suggestedStatus.label}."
+                            }) {
+                                Text("Update It")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // 1. Type (Mandatory)
             Text(
@@ -288,7 +484,7 @@ fun AddEditEntrySheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Platform / Person (Mandatory) — searchable type-ahead + custom option
+            // 2. Platform / Person (Mandatory) — native ACTION_PICK contact picker for MONEY_LENT
             OutlinedTextField(
                 value = platformOrPerson,
                 onValueChange = {
@@ -308,14 +504,15 @@ fun AddEditEntrySheet(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 trailingIcon = {
-                    if (type == EntryType.MONEY_LENT && settings.contactsPickerEnabled) {
+                    if (type == EntryType.MONEY_LENT) {
                         IconButton(onClick = {
-                            onRequestContactsPermission()
-                            showPlatformSuggestions = true
+                            val pickIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
+                            runCatching { contactPickerLauncher.launch(pickIntent) }
+                                .onFailure { errorText = "No contacts app available on this device." }
                         }) {
                             Icon(
                                 imageVector = AppIcons.PersonAdd,
-                                contentDescription = "Pick from contacts",
+                                contentDescription = "Pick contact",
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -328,10 +525,13 @@ fun AddEditEntrySheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // GPU-composited alpha+scale transition (no layout-reflow expandVertically)
             AnimatedVisibility(
                 visible = showPlatformSuggestions && filteredSuggestions.isNotEmpty(),
-                enter = fadeIn(tween(ANIM_DURATION_MS)) + expandVertically(tween(ANIM_DURATION_MS)),
-                exit = fadeOut(tween(ANIM_DURATION_MS)) + shrinkVertically(tween(ANIM_DURATION_MS))
+                enter = fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
+                    scaleIn(initialScale = 0.98f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)),
+                exit = fadeOut(tween(150, easing = EaseOutEmphasized)) +
+                    scaleOut(targetScale = 0.98f, animationSpec = tween(150, easing = EaseOutEmphasized))
             ) {
                 Surface(
                     modifier = Modifier
@@ -446,7 +646,6 @@ fun AddEditEntrySheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Expand / Collapse Optional Details
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -470,10 +669,10 @@ fun AddEditEntrySheet(
 
             AnimatedVisibility(
                 visible = showOptionalFields,
-                enter = fadeIn(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing)) +
-                    expandVertically(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing)) +
-                    shrinkVertically(tween(ANIM_DURATION_MS, easing = FastOutSlowInEasing))
+                enter = fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
+                    scaleIn(initialScale = 0.985f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)),
+                exit = fadeOut(tween(150, easing = EaseOutEmphasized)) +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(150, easing = EaseOutEmphasized))
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -540,7 +739,6 @@ fun AddEditEntrySheet(
                         }
                     }
 
-                    // Actual Amount Received + Live Variance
                     OutlinedTextField(
                         value = actualAmountText,
                         onValueChange = { input ->
@@ -567,7 +765,6 @@ fun AddEditEntrySheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Receive In Account (Module-gated)
                     if (settings.showFinancialAccounts) {
                         Column {
                             OutlinedTextField(
@@ -598,19 +795,17 @@ fun AddEditEntrySheet(
                         }
                     }
 
-                    // Reference / Order / PNR ID (Module-gated)
                     if (settings.showReferenceId) {
                         OutlinedTextField(
                             value = referenceId,
                             onValueChange = { referenceId = it },
                             label = { Text("Order ID / PNR / Ref #") },
-                            placeholder = { Text("Used for exact SMS matching") },
+                            placeholder = { Text("Auto-filled when pasting or sharing messages") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    // Support Ticket ID (Module-gated)
                     if (settings.showSupportId) {
                         OutlinedTextField(
                             value = supportId,
@@ -621,7 +816,6 @@ fun AddEditEntrySheet(
                         )
                     }
 
-                    // Dates Grid
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -664,7 +858,6 @@ fun AddEditEntrySheet(
                         }
                     }
 
-                    // Attachment Proof (Module-gated)
                     if (settings.showAttachments) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -726,7 +919,6 @@ fun AddEditEntrySheet(
                         }
                     }
 
-                    // Notes
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
@@ -775,7 +967,6 @@ fun AddEditEntrySheet(
                                 errorText = "Please enter a valid expected amount greater than 0."
                             }
                             else -> {
-                                // Clean up replaced old attachment if editing
                                 if (initialEntry?.attachmentPath != null &&
                                     initialEntry.attachmentPath != attachmentPath
                                 ) {
@@ -784,7 +975,7 @@ fun AddEditEntrySheet(
                                 newTempAttachmentPath = null
 
                                 val saved = TrackerEntry(
-                                    id = initialEntry?.id ?: 0L,
+                                    id = activeEntryId,
                                     type = type,
                                     platformOrPerson = cleanName,
                                     category = category.trim(),
@@ -800,7 +991,7 @@ fun AddEditEntrySheet(
                                     status = status,
                                     notes = notes.trim().takeIf { it.isNotEmpty() },
                                     attachmentPath = attachmentPath,
-                                    matchedSmsHash = initialEntry?.matchedSmsHash
+                                    matchedSmsHash = matchedSmsHash
                                 )
                                 onSave(saved)
                             }
@@ -815,7 +1006,6 @@ fun AddEditEntrySheet(
         }
     }
 
-    // Material 3 DatePicker dialog
     activeDateTarget?.let { target ->
         val initialMillis = when (target) {
             DateFieldTarget.ENTRY -> entryDate

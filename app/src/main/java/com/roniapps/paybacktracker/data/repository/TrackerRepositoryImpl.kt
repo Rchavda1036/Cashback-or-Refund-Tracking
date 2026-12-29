@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -23,33 +25,35 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TrackerRepositoryImpl(
-    private val databaseFlow: StateFlow<AppDatabase>,
+    private val databaseFlow: StateFlow<AppDatabase?>,
     private val fieldEncryptor: FieldEncryptor,
     private val attachmentStorage: AttachmentStorage
 ) : TrackerRepository {
 
-    private val db: AppDatabase get() = databaseFlow.value
+    private suspend fun requireDb(): AppDatabase = databaseFlow.filterNotNull().first()
 
     override fun observeEntries(): Flow<List<TrackerEntry>> {
         return databaseFlow
+            .filterNotNull()
             .flatMapLatest { database -> database.entryDao().observeAll() }
             .map { list -> list.map { it.toDomain() } }
             .flowOn(Dispatchers.Default)
     }
 
     override suspend fun getAllEntriesOnce(): List<TrackerEntry> = withContext(Dispatchers.IO) {
-        db.entryDao().getAllOnce().map { it.toDomain() }
+        requireDb().entryDao().getAllOnce().map { it.toDomain() }
     }
 
     override suspend fun getOpenEntriesOnce(): List<TrackerEntry> = withContext(Dispatchers.IO) {
-        db.entryDao().getOpenOnce().map { it.toDomain() }
+        requireDb().entryDao().getOpenOnce().map { it.toDomain() }
     }
 
     override suspend fun getEntryById(id: Long): TrackerEntry? = withContext(Dispatchers.IO) {
-        db.entryDao().getById(id)?.toDomain()
+        requireDb().entryDao().getById(id)?.toDomain()
     }
 
     override suspend fun upsertEntry(entry: TrackerEntry): Long = withContext(Dispatchers.IO) {
+        val db = requireDb()
         val cleanName = entry.platformOrPerson.trim()
         val cleanCategory = entry.category.trim()
         if (cleanName.isNotEmpty()) {
@@ -76,6 +80,7 @@ class TrackerRepositoryImpl(
     }
 
     override suspend fun deleteEntry(id: Long) = withContext(Dispatchers.IO) {
+        val db = requireDb()
         val existing = db.entryDao().getById(id)
         db.entryDao().deleteById(id)
         attachmentStorage.deleteAttachment(existing?.attachmentPath)
@@ -87,6 +92,7 @@ class TrackerRepositoryImpl(
         receivedDateMs: Long,
         matchedSmsHash: String?
     ) = withContext(Dispatchers.IO) {
+        val db = requireDb()
         val existing = db.entryDao().getById(entryId) ?: return@withContext
         val newStatus = if (actualAmount + 0.01 >= existing.expectedAmount) {
             EntryStatus.RECEIVED
@@ -105,6 +111,7 @@ class TrackerRepositoryImpl(
 
     override fun observePlatforms(): Flow<List<PlatformSuggestion>> {
         return databaseFlow
+            .filterNotNull()
             .flatMapLatest { database -> database.platformDao().observeAll() }
             .map { list ->
                 list.map {
@@ -116,41 +123,44 @@ class TrackerRepositoryImpl(
                     )
                 }
             }
+            .flowOn(Dispatchers.Default)
     }
 
     override suspend fun addCustomPlatformIfMissing(name: String) = withContext(Dispatchers.IO) {
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext
-        db.platformDao().insertIgnore(
+        requireDb().platformDao().insertIgnore(
             PlatformEntity(name = clean, groupName = "Custom", isCustom = true)
         )
     }
 
     override fun observeCategories(): Flow<List<CategoryItem>> {
         return databaseFlow
+            .filterNotNull()
             .flatMapLatest { database -> database.categoryDao().observeAll() }
             .map { list ->
                 list.map {
                     CategoryItem(id = it.id, name = it.name, isCustom = it.isCustom)
                 }
             }
+            .flowOn(Dispatchers.Default)
     }
 
     override suspend fun addCustomCategoryIfMissing(name: String) = withContext(Dispatchers.IO) {
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext
-        db.categoryDao().insertIgnore(
+        requireDb().categoryDao().insertIgnore(
             CategoryEntity(name = clean, isCustom = true)
         )
     }
 
     override suspend fun getIgnoredSmsHashes(): Set<String> = withContext(Dispatchers.IO) {
-        db.ignoredSmsDao().getAllHashes().toSet()
+        requireDb().ignoredSmsDao().getAllHashes().toSet()
     }
 
     override suspend fun ignoreSmsHash(hash: String) = withContext(Dispatchers.IO) {
         if (hash.isBlank()) return@withContext
-        db.ignoredSmsDao().insertIgnore(
+        requireDb().ignoredSmsDao().insertIgnore(
             IgnoredSmsHashEntity(smsHash = hash, createdAt = System.currentTimeMillis())
         )
     }

@@ -17,9 +17,9 @@ class PayBackApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Perform all Keystore IPC, encrypted prefs read, and SQLCipher open strictly off main thread.
         appScope.launch {
-            container.attachmentStorage.clearTempPreviews()
-            container.initializeSeedData()
+            container.ensureInitialized()
         }
     }
 }

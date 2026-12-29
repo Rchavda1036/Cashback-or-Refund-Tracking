@@ -22,6 +22,8 @@ import com.roniapps.paybacktracker.domain.repository.SettingsRepository
 import com.roniapps.paybacktracker.domain.repository.TrackerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,7 +33,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class BackupManager(
-    private val databaseFlow: StateFlow<AppDatabase>,
+    private val databaseFlow: StateFlow<AppDatabase?>,
     private val fieldEncryptor: FieldEncryptor,
     private val trackerRepository: TrackerRepository,
     private val accountRepository: AccountRepository,
@@ -50,7 +52,7 @@ class BackupManager(
         appVersion: String
     ): ByteArray = withContext(Dispatchers.IO) {
         require(password.size >= 6) { "Backup password must be at least 6 characters." }
-        val db = databaseFlow.value
+        val db = databaseFlow.filterNotNull().first()
         val entries = trackerRepository.getAllEntriesOnce()
         val accounts = accountRepository.getAllAccountsOnce()
         val platforms = db.platformDao().getAllOnce()
@@ -118,7 +120,7 @@ class BackupManager(
         val plainBytes = KeystoreCryptoManager.decryptBackupPayload(fileBytes, password)
         val payload = json.decodeFromString<EncryptedBackupPayload>(String(plainBytes, Charsets.UTF_8))
 
-        val db = databaseFlow.value
+        val db = databaseFlow.filterNotNull().first()
         db.withTransaction {
             // Re-seed categories and platforms
             if (payload.categories.isNotEmpty()) {

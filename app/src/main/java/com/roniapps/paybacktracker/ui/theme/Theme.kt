@@ -1,6 +1,7 @@
 package com.roniapps.paybacktracker.ui.theme
 
 import android.app.Activity
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -11,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -68,7 +68,9 @@ private val PayBackShapes = Shapes(
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-const val ANIM_DURATION_MS = 180
+// Smooth GPU-friendly 60/120fps motion tokens (180–250ms ease-out)
+const val ANIM_DURATION_MS = 200
+val EaseOutEmphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @Composable
 fun PayBackTheme(
@@ -86,8 +88,6 @@ fun PayBackTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.surface.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !isDark
             controller.isAppearanceLightNavigationBars = !isDark

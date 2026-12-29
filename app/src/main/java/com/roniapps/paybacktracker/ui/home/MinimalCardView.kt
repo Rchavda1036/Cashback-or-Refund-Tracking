@@ -3,6 +3,7 @@ package com.roniapps.paybacktracker.ui.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,176 +45,220 @@ import kotlin.math.abs
 @Composable
 fun MinimalCardView(
     entries: List<TrackerEntry>,
+    todayStartEpochMs: Long,
     settings: AppSettings,
     onCardClick: (TrackerEntry) -> Unit,
     onQuickMarkReceived: (TrackerEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(
-            items = entries,
-            key = { it.id },
-            contentType = { "entry_card" }
-        ) { entry ->
-            val effectiveStatus = entry.effectiveStatus()
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onCardClick(entry) },
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useGrid = maxWidth >= 600.dp
+        if (useGrid) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 320.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                gridItems(
+                    items = entries,
+                    key = { it.id },
+                    contentType = { "entry_card" }
+                ) { entry ->
+                    EntryCard(
+                        entry = entry,
+                        todayStartEpochMs = todayStartEpochMs,
+                        settings = settings,
+                        onCardClick = onCardClick,
+                        onQuickMarkReceived = onQuickMarkReceived
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    items = entries,
+                    key = { it.id },
+                    contentType = { "entry_card" }
+                ) { entry ->
+                    EntryCard(
+                        entry = entry,
+                        todayStartEpochMs = todayStartEpochMs,
+                        settings = settings,
+                        onCardClick = onCardClick,
+                        onQuickMarkReceived = onQuickMarkReceived
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(
+    entry: TrackerEntry,
+    todayStartEpochMs: Long,
+    settings: AppSettings,
+    onCardClick: (TrackerEntry) -> Unit,
+    onQuickMarkReceived: (TrackerEntry) -> Unit
+) {
+    val effectiveStatus = entry.effectiveStatusAtDayStart(todayStartEpochMs)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCardClick(entry) },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = entry.platformOrPerson,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Text(
-                                    text = entry.formattedId,
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = buildString {
-                                    append(entry.type.label)
-                                    if (entry.category.isNotBlank()) {
-                                        append(" · ")
-                                        append(entry.category)
-                                    }
-                                    append(" · ")
-                                    append(Formatters.formatShortDate(entry.entryDate))
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        StatusPill(status = effectiveStatus)
+                        Text(
+                            text = entry.platformOrPerson,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = entry.formattedId,
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = buildString {
+                            append(entry.type.label)
+                            if (entry.category.isNotBlank()) {
+                                append(" · ")
+                                append(entry.category)
+                            }
+                            append(" · ")
+                            append(Formatters.formatShortDate(entry.entryDate))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                StatusPill(status = effectiveStatus)
+            }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
+                    Text(
+                        text = Formatters.formatAmount(entry.expectedAmount, settings.currencySymbol),
+                        style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val detailLine = buildString {
+                        val actual = entry.actualAmount
+                        if (actual != null) {
+                            append("Received ")
+                            append(Formatters.formatAmount(actual, settings.currencySymbol))
+                            val v = entry.variance
+                            if (v != null && abs(v) >= 0.005) {
+                                append(" (")
+                                append(if (v > 0) "Short " else "Over ")
+                                append(Formatters.formatAmount(abs(v), settings.currencySymbol))
+                                append(")")
+                            }
+                        } else if (entry.dueDate != null) {
+                            append("Due ")
+                            append(Formatters.formatShortDate(entry.dueDate))
+                        }
+                    }
+                    if (detailLine.isNotEmpty()) {
+                        Text(
+                            text = detailLine,
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (effectiveStatus.isOpen) {
+                    TextButton(
+                        onClick = { onQuickMarkReceived(entry) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = Formatters.formatAmount(entry.expectedAmount, settings.currencySymbol),
-                                style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            val detailLine = buildString {
-                                val actual = entry.actualAmount
-                                if (actual != null) {
-                                    append("Received ")
-                                    append(Formatters.formatAmount(actual, settings.currencySymbol))
-                                    val v = entry.variance
-                                    if (v != null && abs(v) >= 0.005) {
-                                        append(" (")
-                                        append(if (v > 0) "Short " else "Over ")
-                                        append(Formatters.formatAmount(abs(v), settings.currencySymbol))
-                                        append(")")
-                                    }
-                                } else if (entry.dueDate != null) {
-                                    append("Due ")
-                                    append(Formatters.formatShortDate(entry.dueDate))
-                                }
-                            }
-                            if (detailLine.isNotEmpty()) {
-                                Text(
-                                    text = detailLine,
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        if (effectiveStatus.isOpen) {
-                            TextButton(
-                                onClick = { onQuickMarkReceived(entry) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Mark Received", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Mark Received", style = MaterialTheme.typography.labelMedium)
                     }
+                }
+            }
 
-                    // Module-governed compact metadata footer
-                    val metaParts = buildList {
-                        if (settings.showFinancialAccounts && !entry.receiveInAccount.isNullOrBlank()) {
-                            add(entry.receiveInAccount)
-                        }
-                        if (settings.showReferenceId && !entry.referenceId.isNullOrBlank()) {
-                            add("Ref: ${entry.referenceId}")
-                        }
-                        if (settings.showSupportId && !entry.supportId.isNullOrBlank()) {
-                            add("Ticket: ${entry.supportId}")
-                        }
-                        if (settings.showExpiryDate && entry.expiryDate != null) {
-                            add("Exp: ${Formatters.formatShortDate(entry.expiryDate)}")
-                        }
-                    }
-                    val showAttachmentBadge = settings.showAttachments && !entry.attachmentPath.isNullOrBlank()
-                    if (metaParts.isNotEmpty() || showAttachmentBadge) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                        Spacer(modifier = Modifier.height(7.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = metaParts.joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (showAttachmentBadge) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(
-                                    imageVector = AppIcons.Paperclip,
-                                    contentDescription = "Proof attached",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
+            val metaParts = buildList {
+                if (settings.showFinancialAccounts && !entry.receiveInAccount.isNullOrBlank()) {
+                    add(entry.receiveInAccount)
+                }
+                if (settings.showReferenceId && !entry.referenceId.isNullOrBlank()) {
+                    add("Ref: ${entry.referenceId}")
+                }
+                if (settings.showSupportId && !entry.supportId.isNullOrBlank()) {
+                    add("Ticket: ${entry.supportId}")
+                }
+                if (settings.showExpiryDate && entry.expiryDate != null) {
+                    add("Exp: ${Formatters.formatShortDate(entry.expiryDate)}")
+                }
+            }
+            val showAttachmentBadge = settings.showAttachments && !entry.attachmentPath.isNullOrBlank()
+            if (metaParts.isNotEmpty() || showAttachmentBadge) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                Spacer(modifier = Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showAttachmentBadge) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = AppIcons.Paperclip,
+                            contentDescription = "Proof attached",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
             }

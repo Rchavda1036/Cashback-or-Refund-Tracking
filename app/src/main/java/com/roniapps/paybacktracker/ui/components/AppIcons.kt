@@ -193,4 +193,23 @@ object AppIcons {
             }
         }
     }
+
+    val Paste: ImageVector by lazy {
+        strokeIcon("Paste") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(9f, 5f); lineTo(7f, 5f)
+                curveTo(5.9f, 5f, 5f, 5.9f, 5f, 7f)
+                lineTo(5f, 19f)
+                curveTo(5f, 20.1f, 5.9f, 21f, 7f, 21f)
+                lineTo(17f, 21f)
+                curveTo(18.1f, 21f, 19f, 20.1f, 19f, 19f)
+                lineTo(19f, 7f)
+                curveTo(19f, 5.9f, 18.1f, 5f, 17f, 5f)
+                lineTo(15f, 5f)
+                moveTo(9f, 3f); lineTo(15f, 3f); lineTo(15f, 7f); lineTo(9f, 7f); close()
+                moveTo(8.5f, 12f); lineTo(15.5f, 12f)
+                moveTo(8.5f, 16f); lineTo(13f, 16f)
+            }
+        }
+    }
 }

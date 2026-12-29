@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,15 +51,15 @@ private data class TableColumnSpec(
 )
 
 /**
- * High-performance compact table view designed for 10,000+ entries:
- * - Sticky header row
- * - Sticky first column (Platform / Person)
+ * Responsive, virtualized compact table view tuned for 60/120fps across 10,000+ entries:
+ * - Sticky header row & sticky first column (widens automatically on tablets/landscape)
  * - Single shared horizontal ScrollState across header and visible LazyColumn rows
- * - Columns dynamically hidden when disabled in Settings
+ * - Precomputed day-start millis avoids per-row date allocations during scroll
  */
 @Composable
 fun CompactTableView(
     entries: List<TrackerEntry>,
+    todayStartEpochMs: Long,
     settings: AppSettings,
     sortColumn: SortColumn,
     sortDirection: SortDirection,
@@ -67,207 +68,213 @@ fun CompactTableView(
     modifier: Modifier = Modifier
 ) {
     val horizontalScrollState = rememberScrollState()
-    val stickyColWidth = 148.dp
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
-    val secondaryColumns = remember(
-        settings.showFinancialAccounts,
-        settings.showReferenceId,
-        settings.showSupportId,
-        settings.showExpiryDate
-    ) {
-        buildList {
-            add(TableColumnSpec(SortColumn.STATUS, 108.dp))
-            add(TableColumnSpec(SortColumn.EXPECTED, 96.dp, alignEnd = true))
-            add(TableColumnSpec(SortColumn.ACTUAL, 92.dp, alignEnd = true))
-            add(TableColumnSpec(SortColumn.VARIANCE, 86.dp, alignEnd = true))
-            add(TableColumnSpec(SortColumn.TYPE, 104.dp))
-            if (settings.showFinancialAccounts) {
-                add(TableColumnSpec(SortColumn.ACCOUNT, 138.dp))
-            }
-            add(TableColumnSpec(SortColumn.CATEGORY, 102.dp))
-            if (settings.showReferenceId) {
-                add(TableColumnSpec(SortColumn.REFERENCE_ID, 126.dp))
-            }
-            if (settings.showSupportId) {
-                add(TableColumnSpec(SortColumn.SUPPORT_ID, 118.dp))
-            }
-            add(TableColumnSpec(SortColumn.ENTRY_DATE, 88.dp))
-            add(TableColumnSpec(SortColumn.DUE_DATE, 88.dp))
-            add(TableColumnSpec(SortColumn.RECEIVED_DATE, 96.dp))
-            if (settings.showExpiryDate) {
-                add(TableColumnSpec(SortColumn.EXPIRY_DATE, 92.dp))
-            }
-            add(TableColumnSpec(SortColumn.ID, 64.dp, alignEnd = true))
-        }
-    }
-
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // Sticky Header Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .background(MaterialTheme.colorScheme.background),
-            verticalAlignment = Alignment.CenterVertically
+        val isWide = maxWidth >= 600.dp
+        val stickyColWidth = if (isWide) 208.dp else 148.dp
+        val rowHeight = if (isWide) 52.dp else 50.dp
+
+        val secondaryColumns = remember(
+            settings.showFinancialAccounts,
+            settings.showReferenceId,
+            settings.showSupportId,
+            settings.showExpiryDate,
+            isWide
         ) {
-            HeaderCell(
-                label = SortColumn.PLATFORM.label,
-                width = stickyColWidth,
-                isSorted = sortColumn == SortColumn.PLATFORM,
-                direction = sortDirection,
-                alignEnd = false,
-                onClick = { onSortClick(SortColumn.PLATFORM) },
-                modifier = Modifier.drawBehind {
-                    drawLine(
-                        color = dividerColor,
-                        start = Offset(size.width, 0f),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = 1.dp.toPx()
-                    )
+            val scale = if (isWide) 1.15f else 1f
+            fun w(base: Int): Dp = (base * scale).dp
+            buildList {
+                add(TableColumnSpec(SortColumn.STATUS, w(108)))
+                add(TableColumnSpec(SortColumn.EXPECTED, w(96), alignEnd = true))
+                add(TableColumnSpec(SortColumn.ACTUAL, w(92), alignEnd = true))
+                add(TableColumnSpec(SortColumn.VARIANCE, w(86), alignEnd = true))
+                add(TableColumnSpec(SortColumn.TYPE, w(104)))
+                if (settings.showFinancialAccounts) {
+                    add(TableColumnSpec(SortColumn.ACCOUNT, w(138)))
                 }
-            )
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(horizontalScrollState),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                secondaryColumns.forEach { spec ->
-                    HeaderCell(
-                        label = spec.column.label,
-                        width = spec.width,
-                        isSorted = sortColumn == spec.column,
-                        direction = sortDirection,
-                        alignEnd = spec.alignEnd,
-                        onClick = { onSortClick(spec.column) }
-                    )
+                add(TableColumnSpec(SortColumn.CATEGORY, w(102)))
+                if (settings.showReferenceId) {
+                    add(TableColumnSpec(SortColumn.REFERENCE_ID, w(126)))
                 }
+                if (settings.showSupportId) {
+                    add(TableColumnSpec(SortColumn.SUPPORT_ID, w(118)))
+                }
+                add(TableColumnSpec(SortColumn.ENTRY_DATE, w(88)))
+                add(TableColumnSpec(SortColumn.DUE_DATE, w(88)))
+                add(TableColumnSpec(SortColumn.RECEIVED_DATE, w(96)))
+                if (settings.showExpiryDate) {
+                    add(TableColumnSpec(SortColumn.EXPIRY_DATE, w(92)))
+                }
+                add(TableColumnSpec(SortColumn.ID, w(64), alignEnd = true))
             }
         }
-        HorizontalDivider(color = dividerColor, thickness = 1.dp)
 
-        // Virtualized rows
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 88.dp)
-        ) {
-            items(
-                items = entries,
-                key = { it.id },
-                contentType = { "entry_row" }
-            ) { entry ->
-                val effectiveStatus = entry.effectiveStatus()
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Sticky Header Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .background(MaterialTheme.colorScheme.background),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HeaderCell(
+                    label = SortColumn.PLATFORM.label,
+                    width = stickyColWidth,
+                    isSorted = sortColumn == SortColumn.PLATFORM,
+                    direction = sortDirection,
+                    alignEnd = false,
+                    onClick = { onSortClick(SortColumn.PLATFORM) },
+                    modifier = Modifier.drawBehind {
+                        drawLine(
+                            color = dividerColor,
+                            start = Offset(size.width, 0f),
+                            end = Offset(size.width, size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                )
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clickable { onRowClick(entry) }
-                        .background(MaterialTheme.colorScheme.surface),
+                        .weight(1f)
+                        .horizontalScroll(horizontalScrollState),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Sticky first column
-                    Column(
-                        modifier = Modifier
-                            .width(stickyColWidth)
-                            .height(50.dp)
-                            .drawBehind {
-                                drawLine(
-                                    color = dividerColor,
-                                    start = Offset(size.width, 0f),
-                                    end = Offset(size.width, size.height),
-                                    strokeWidth = 1.dp.toPx()
-                                )
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = entry.platformOrPerson,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    secondaryColumns.forEach { spec ->
+                        HeaderCell(
+                            label = spec.column.label,
+                            width = spec.width,
+                            isSorted = sortColumn == spec.column,
+                            direction = sortDirection,
+                            alignEnd = spec.alignEnd,
+                            onClick = { onSortClick(spec.column) }
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = entry.formattedId,
-                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (settings.showAttachments && !entry.attachmentPath.isNullOrBlank()) {
-                                Icon(
-                                    imageVector = AppIcons.Paperclip,
-                                    contentDescription = "Has attachment",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                        }
                     }
+                }
+            }
+            HorizontalDivider(color = dividerColor, thickness = 1.dp)
 
-                    // Horizontally scrollable secondary columns synced with header
+            // Virtualized rows
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 88.dp)
+            ) {
+                items(
+                    items = entries,
+                    key = { it.id },
+                    contentType = { "entry_row" }
+                ) { entry ->
+                    val effectiveStatus = entry.effectiveStatusAtDayStart(todayStartEpochMs)
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(horizontalScrollState),
+                            .fillMaxWidth()
+                            .height(rowHeight)
+                            .clickable { onRowClick(entry) }
+                            .background(MaterialTheme.colorScheme.surface),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        secondaryColumns.forEach { spec ->
-                            Box(
-                                modifier = Modifier
-                                    .width(spec.width)
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = if (spec.alignEnd) Alignment.CenterEnd else Alignment.CenterStart
+                        Column(
+                            modifier = Modifier
+                                .width(stickyColWidth)
+                                .height(rowHeight)
+                                .drawBehind {
+                                    drawLine(
+                                        color = dividerColor,
+                                        start = Offset(size.width, 0f),
+                                        end = Offset(size.width, size.height),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                                .padding(horizontal = 12.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = entry.platformOrPerson,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                when (spec.column) {
-                                    SortColumn.STATUS -> StatusPill(status = effectiveStatus, compact = true)
-                                    SortColumn.EXPECTED -> MoneyCell(
-                                        text = Formatters.formatAmount(entry.expectedAmount, settings.currencySymbol),
-                                        bold = true
+                                Text(
+                                    text = entry.formattedId,
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (settings.showAttachments && !entry.attachmentPath.isNullOrBlank()) {
+                                    Icon(
+                                        imageVector = AppIcons.Paperclip,
+                                        contentDescription = "Has attachment",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(11.dp)
                                     )
-                                    SortColumn.ACTUAL -> MoneyCell(
-                                        text = entry.actualAmount?.let {
-                                            Formatters.formatAmount(it, settings.currencySymbol)
-                                        } ?: "—",
-                                        muted = entry.actualAmount == null
-                                    )
-                                    SortColumn.VARIANCE -> {
-                                        val v = entry.variance
-                                        val label = when {
-                                            v == null -> "—"
-                                            abs(v) < 0.005 -> "0"
-                                            else -> Formatters.formatAmount(v, settings.currencySymbol)
-                                        }
-                                        MoneyCell(
-                                            text = label,
-                                            muted = v == null || abs(v) < 0.005
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(horizontalScrollState),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            secondaryColumns.forEach { spec ->
+                                Box(
+                                    modifier = Modifier
+                                        .width(spec.width)
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = if (spec.alignEnd) Alignment.CenterEnd else Alignment.CenterStart
+                                ) {
+                                    when (spec.column) {
+                                        SortColumn.STATUS -> StatusPill(status = effectiveStatus, compact = true)
+                                        SortColumn.EXPECTED -> MoneyCell(
+                                            text = Formatters.formatAmount(entry.expectedAmount, settings.currencySymbol),
+                                            bold = true
                                         )
+                                        SortColumn.ACTUAL -> MoneyCell(
+                                            text = entry.actualAmount?.let {
+                                                Formatters.formatAmount(it, settings.currencySymbol)
+                                            } ?: "—",
+                                            muted = entry.actualAmount == null
+                                        )
+                                        SortColumn.VARIANCE -> {
+                                            val v = entry.variance
+                                            val label = when {
+                                                v == null -> "—"
+                                                abs(v) < 0.005 -> "0"
+                                                else -> Formatters.formatAmount(v, settings.currencySymbol)
+                                            }
+                                            MoneyCell(
+                                                text = label,
+                                                muted = v == null || abs(v) < 0.005
+                                            )
+                                        }
+                                        SortColumn.TYPE -> TextCell(entry.type.label)
+                                        SortColumn.ACCOUNT -> TextCell(entry.receiveInAccount ?: "—", muted = entry.receiveInAccount.isNullOrBlank())
+                                        SortColumn.CATEGORY -> TextCell(entry.category.ifBlank { "—" }, muted = entry.category.isBlank())
+                                        SortColumn.REFERENCE_ID -> TextCell(entry.referenceId ?: "—", muted = entry.referenceId.isNullOrBlank(), tabular = true)
+                                        SortColumn.SUPPORT_ID -> TextCell(entry.supportId ?: "—", muted = entry.supportId.isNullOrBlank(), tabular = true)
+                                        SortColumn.ENTRY_DATE -> TextCell(Formatters.formatShortDate(entry.entryDate), tabular = true)
+                                        SortColumn.DUE_DATE -> TextCell(Formatters.formatShortDate(entry.dueDate), muted = entry.dueDate == null, tabular = true)
+                                        SortColumn.RECEIVED_DATE -> TextCell(Formatters.formatShortDate(entry.receivedDate), muted = entry.receivedDate == null, tabular = true)
+                                        SortColumn.EXPIRY_DATE -> TextCell(Formatters.formatShortDate(entry.expiryDate), muted = entry.expiryDate == null, tabular = true)
+                                        SortColumn.ID -> TextCell(entry.formattedId, muted = true, tabular = true)
+                                        SortColumn.PLATFORM -> Unit
                                     }
-                                    SortColumn.TYPE -> TextCell(entry.type.label)
-                                    SortColumn.ACCOUNT -> TextCell(entry.receiveInAccount ?: "—", muted = entry.receiveInAccount.isNullOrBlank())
-                                    SortColumn.CATEGORY -> TextCell(entry.category.ifBlank { "—" }, muted = entry.category.isBlank())
-                                    SortColumn.REFERENCE_ID -> TextCell(entry.referenceId ?: "—", muted = entry.referenceId.isNullOrBlank(), tabular = true)
-                                    SortColumn.SUPPORT_ID -> TextCell(entry.supportId ?: "—", muted = entry.supportId.isNullOrBlank(), tabular = true)
-                                    SortColumn.ENTRY_DATE -> TextCell(Formatters.formatShortDate(entry.entryDate), tabular = true)
-                                    SortColumn.DUE_DATE -> TextCell(Formatters.formatShortDate(entry.dueDate), muted = entry.dueDate == null, tabular = true)
-                                    SortColumn.RECEIVED_DATE -> TextCell(Formatters.formatShortDate(entry.receivedDate), muted = entry.receivedDate == null, tabular = true)
-                                    SortColumn.EXPIRY_DATE -> TextCell(Formatters.formatShortDate(entry.expiryDate), muted = entry.expiryDate == null, tabular = true)
-                                    SortColumn.ID -> TextCell(entry.formattedId, muted = true, tabular = true)
-                                    SortColumn.PLATFORM -> Unit
                                 }
                             }
                         }
                     }
+                    HorizontalDivider(color = dividerColor.copy(alpha = 0.65f), thickness = 0.75.dp)
                 }
-                HorizontalDivider(color = dividerColor.copy(alpha = 0.65f), thickness = 0.75.dp)
             }
         }
     }
