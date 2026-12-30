@@ -2,6 +2,7 @@ package com.roniapps.paybacktracker.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,7 +45,9 @@ import com.roniapps.paybacktracker.ui.components.AppIcons
 import com.roniapps.paybacktracker.ui.components.Formatters
 import com.roniapps.paybacktracker.ui.components.MerchantAvatar
 import com.roniapps.paybacktracker.ui.components.StatusPill
+import com.roniapps.paybacktracker.ui.components.SwipeToReceiveRow
 import com.roniapps.paybacktracker.ui.components.pressScale
+import com.roniapps.paybacktracker.ui.components.rememberHoverBorderColor
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 import kotlin.math.abs
 
@@ -53,6 +58,7 @@ fun MinimalCardView(
     settings: AppSettings,
     onCardClick: (TrackerEntry) -> Unit,
     onQuickMarkReceived: (TrackerEntry) -> Unit,
+    selectedEntryId: Long? = null,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -74,8 +80,10 @@ fun MinimalCardView(
                         entry = entry,
                         todayStartEpochMs = todayStartEpochMs,
                         settings = settings,
+                        isSelected = selectedEntryId == entry.id,
                         onCardClick = onCardClick,
-                        onQuickMarkReceived = onQuickMarkReceived
+                        onQuickMarkReceived = onQuickMarkReceived,
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -90,13 +98,21 @@ fun MinimalCardView(
                     key = { it.id },
                     contentType = { "entry_card" }
                 ) { entry ->
-                    EntryCard(
-                        entry = entry,
-                        todayStartEpochMs = todayStartEpochMs,
-                        settings = settings,
-                        onCardClick = onCardClick,
-                        onQuickMarkReceived = onQuickMarkReceived
-                    )
+                    val effectiveStatus = entry.effectiveStatusAtDayStart(todayStartEpochMs)
+                    SwipeToReceiveRow(
+                        enabled = effectiveStatus.isOpen,
+                        onMarkReceived = { onQuickMarkReceived(entry) },
+                        modifier = Modifier.animateItem()
+                    ) {
+                        EntryCard(
+                            entry = entry,
+                            todayStartEpochMs = todayStartEpochMs,
+                            settings = settings,
+                            isSelected = selectedEntryId == entry.id,
+                            onCardClick = onCardClick,
+                            onQuickMarkReceived = onQuickMarkReceived
+                        )
+                    }
                 }
             }
         }
@@ -108,19 +124,25 @@ private fun EntryCard(
     entry: TrackerEntry,
     todayStartEpochMs: Long,
     settings: AppSettings,
+    isSelected: Boolean,
     onCardClick: (TrackerEntry) -> Unit,
-    onQuickMarkReceived: (TrackerEntry) -> Unit
+    onQuickMarkReceived: (TrackerEntry) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val effectiveStatus = entry.effectiveStatusAtDayStart(todayStartEpochMs)
     val interaction = remember { MutableInteractionSource() }
+    val borderColor = rememberHoverBorderColor(interaction, isSelected = isSelected)
+    val haptic = LocalHapticFeedback.current
+
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .pressScale(interaction, 0.98f)
+            .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null) { onCardClick(entry) },
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -221,7 +243,10 @@ private fun EntryCard(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onQuickMarkReceived(entry) }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onQuickMarkReceived(entry)
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -258,31 +283,29 @@ private fun EntryCard(
                     add("Exp: ${Formatters.formatShortDate(entry.expiryDate)}")
                 }
             }
-            val showAttachmentBadge = settings.showAttachments && !entry.attachmentPath.isNullOrBlank()
-            if (metaParts.isNotEmpty() || showAttachmentBadge) {
+            if (metaParts.isNotEmpty() || (settings.showAttachments && !entry.attachmentPath.isNullOrBlank())) {
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = metaParts.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    if (showAttachmentBadge) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                    if (settings.showAttachments && !entry.attachmentPath.isNullOrBlank()) {
                         Icon(
                             imageVector = AppIcons.Paperclip,
-                            contentDescription = "Proof attached",
+                            contentDescription = "Has proof attachment",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }

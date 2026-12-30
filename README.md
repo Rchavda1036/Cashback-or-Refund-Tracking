@@ -1,8 +1,8 @@
 # PayBack Tracker
 
-**Download Latest APK:** [Download PayBackTracker-v1.3.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.3.0/PayBackTracker-v1.3.0.apk)
+**Download Latest APK:** [Download PayBackTracker-v1.4.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.4.0/PayBackTracker-v1.4.0.apk)
 
-A lightweight, 100% offline-first Android utility app for tracking cashback, refunds, reward vouchers, and personal money lent — built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Clean Architecture + MVVM**.
+A lightweight, 100% offline-first Android utility app for tracking cashback, refunds, reward vouchers, and personal money lent — built with **Kotlin**, **Jetpack Compose 1.8 (Material 3)**, targeting **API 36 (Android 16)**, and **Clean Architecture + MVVM**.
 
 **Created by Roniapps**
 
@@ -12,14 +12,15 @@ A lightweight, 100% offline-first Android utility app for tracking cashback, ref
 
 - **Zero Sensitive Permissions & Zero Network Access:** No `READ_SMS`, `RECEIVE_SMS`, `READ_CONTACTS`, `BIND_NOTIFICATION_LISTENER_SERVICE`, Accessibility, Storage, `INTERNET`, or `ACCESS_NETWORK_STATE` permissions. Zero ads, zero analytics, zero cloud SDKs.
 - **Offline Smart SMS Paste & Share Parser:**
-  - Tap **Paste SMS / Message** on the Add Entry screen to parse clipboard text offline and auto-fill type, platform, amount, Order ID/PNR, support ticket ID, account ending, and date.
+  - Tap **Paste SMS / Message** on the Add Entry screen to parse clipboard text offline, showing a **High / Medium / Low** confidence badge and highlighting every auto-filled field for quick review.
   - Select any SMS, email, or WhatsApp message and tap **Share → PayBack Tracker** (`ACTION_SEND`, `text/plain`) to pre-fill a new entry or match an existing open entry.
 - **Permission-Free Contact Picker:** Money Lent uses Android's native `ContactsContract` picker (`ACTION_PICK`) to return only the selected display name without requesting `READ_CONTACTS`.
 - **Hardware-Backed Encryption:**
   - **SQLCipher (AES-256)** encrypted Room database, initialized strictly off the main UI thread.
   - **AndroidKeyStore Envelope Encryption:** Non-exportable AES-256-GCM master key (StrongBox-preferred with TEE fallback) wrapping the SQLCipher passphrase and a fast in-memory AES-256-GCM field/file DEK.
   - **Field-Level Encryption:** `receiveInAccount`, `cardLast4`, preferences, and receipt/PDF attachments are encrypted with AES-256-GCM (only nickname + last 4 digits stored — never full card numbers, CVVs, or PINs).
-- **8 Accent Color Themes & 120fps Polish:** Light / Dark / System modes plus 8 animated accent palettes (`Teal`, `Indigo`, `Ocean`, `Emerald`, `Violet`, `Amber`, `Rose`, `Mono`), GPU-composited animations, saveable navigation back stack with Android 13+ predictive back support, virtualized `LazyColumn`/`LazyVerticalGrid` layouts for 10,000+ entries, cached day-start status checks, responsive `NavigationRail` on wide screens (`>= 600dp`), full landscape support, and zero `screenOrientation` locks.
+- **8 Accent Color Themes, Fluid Actions & 120fps:** Light / Dark / System modes plus 8 animated accent palettes, icon+label+color morphing status pills, swipe-to-mark-received with haptic ticks, Undo Snackbars (preserving encrypted attachments until dismissed), `Modifier.animateItem()`, live `PredictiveBackHandler` gesture scaling, GPU-composited `graphicsLayer` animations, and a horizontally & vertically virtualized `CompactTableView` for 10,000+ entries.
+- **Tablet, Foldable & Keyboard Ready:** Height-aware breakpoints (so landscape phones stay roomy), side-by-side Ledger + Detail pane and two-column Dashboard on tablets (`>= 840dp × 520dp`), side-panel New Entry, width caps across all screens, hover states, and keyboard shortcuts (`Ctrl+N`, `Ctrl+F`, `Alt+P`, `Ctrl+1..4`, `Esc`).
 - **Encrypted Backups & CSV Export:** Password-protected `.enc` JSON backups (PBKDF2WithHmacSHA256, 150k iterations + AES-256-GCM, carrying `Created by Roniapps` metadata) and RFC-4180 CSV export with warning dialog and formula-injection neutralization.
 - **Modern Adaptive Icon:** Deep slate-teal geometric wallet/card icon with rupee mark and circular return arrow, including PNG fallbacks (`mdpi`–`xxxhdpi`) and an Android 13+ monochrome themed icon.
 - **Privacy Compliance (GDPR / India DPDP Act / CCPA):** Android Auto Backup & device-transfer exclusions, optional `BiometricPrompt` App Lock, Privacy & Legal notice, and one-tap **Delete All Local Data & Reset Encryption Keys**.

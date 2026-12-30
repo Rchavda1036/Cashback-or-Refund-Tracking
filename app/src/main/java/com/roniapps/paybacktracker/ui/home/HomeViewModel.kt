@@ -76,6 +76,12 @@ data class SmartParseOutcome(
     val matchedOpenEntry: SmsMatchCandidate?
 )
 
+data class HomeUiEvent(
+    val message: String,
+    val undoLabel: String? = null,
+    val onUndo: (() -> Unit)? = null
+)
+
 @OptIn(FlowPreview::class)
 class HomeViewModel(
     private val trackerRepository: TrackerRepository,
@@ -88,9 +94,12 @@ class HomeViewModel(
 
     private val _searchQuery = MutableStateFlow("")
     private val _filters = MutableStateFlow(FilterState())
+    private val _pendingDeletedIds = MutableStateFlow<Set<Long>>(emptySet())
+    private var pendingDeleteCommitJob: kotlinx.coroutines.Job? = null
+    private var pendingDeleteId: Long? = null
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val events: SharedFlow<String> = _events.asSharedFlow()
+    private val _events = MutableSharedFlow<HomeUiEvent>(extraBufferCapacity = 4)
+    val events: SharedFlow<HomeUiEvent> = _events.asSharedFlow()
 
     // Emit immediately when query is blank so startup never flashes ₹0 for 120ms
     private val debouncedQuery = _searchQuery.debounce { if (it.isEmpty()) 0L else 100L }
@@ -106,8 +115,14 @@ class HomeViewModel(
         trackerRepository.observeEntries(),
         settingsRepository.settings,
         debouncedQuery,
-        _filters
-    ) { allEntries, settings, query, filters ->
+        _filters,
+        _pendingDeletedIds
+    ) { rawEntries, settings, query, filters, hiddenDeletedIds ->
+        val allEntries = if (hiddenDeletedIds.isEmpty()) {
+            rawEntries
+        } else {
+            rawEntries.filterNot { it.id in hiddenDeletedIds }
+        }
         val zoneId = ZoneId.systemDefault()
         val todayStartMs = LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val currentMonth = YearMonth.now(zoneId)
@@ -298,26 +313,71 @@ class HomeViewModel(
             runCatching {
                 trackerRepository.upsertEntry(normalized)
             }.onSuccess {
-                _events.emit(if (entry.id == 0L) "Entry saved" else "Entry updated")
+                _events.emit(HomeUiEvent(if (entry.id == 0L) "Entry saved" else "Entry updated"))
             }.onFailure { err ->
-                _events.emit("Could not save entry: ${err.message ?: "unexpected error"}")
+                _events.emit(HomeUiEvent("Could not save entry: ${err.message ?: "unexpected error"}"))
             }
         }
     }
 
     fun deleteEntry(id: Long) {
+        // Commit any previous pending delete first so its DB row and proof file are removed
+        val prevId = pendingDeleteId
+        if (prevId != null && prevId != id) {
+            commitPendingDelete(prevId)
+        }
+        pendingDeleteCommitJob?.cancel()
+        pendingDeleteId = id
+        _pendingDeletedIds.value = _pendingDeletedIds.value + id
+
         viewModelScope.launch {
-            runCatching {
-                trackerRepository.deleteEntry(id)
-            }.onSuccess {
-                _events.emit("Entry deleted")
-            }.onFailure { err ->
-                _events.emit("Could not delete entry: ${err.message ?: "unexpected error"}")
-            }
+            _events.emit(
+                HomeUiEvent(
+                    message = "Entry deleted",
+                    undoLabel = "Undo",
+                    onUndo = {
+                        pendingDeleteCommitJob?.cancel()
+                        pendingDeleteCommitJob = null
+                        if (pendingDeleteId == id) pendingDeleteId = null
+                        _pendingDeletedIds.value = _pendingDeletedIds.value - id
+                    }
+                )
+            )
+        }
+
+        // Auto-commit deletion after Snackbar window if user did not tap Undo
+        pendingDeleteCommitJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(5_500L)
+            commitPendingDelete(id)
         }
     }
 
+    private fun commitPendingDelete(id: Long) {
+        if (pendingDeleteId == id) pendingDeleteId = null
+        viewModelScope.launch(kotlinx.coroutines.NonCancellable) {
+            runCatching {
+                trackerRepository.deleteEntry(id)
+            }.onFailure { err ->
+                _events.emit(HomeUiEvent("Could not delete entry: ${err.message ?: "unexpected error"}"))
+            }
+            _pendingDeletedIds.value = _pendingDeletedIds.value - id
+        }
+    }
+
+    override fun onCleared() {
+        val pending = pendingDeleteId
+        if (pending != null) {
+            // Best-effort commit without delaying teardown
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { trackerRepository.deleteEntry(pending) }
+            }
+            pendingDeleteId = null
+        }
+        super.onCleared()
+    }
+
     fun markReceived(entry: TrackerEntry, customAmount: Double? = null) {
+        val snapshot = entry
         viewModelScope.launch {
             val receivedAmt = customAmount ?: entry.actualAmount ?: entry.expectedAmount
             runCatching {
@@ -327,9 +387,19 @@ class HomeViewModel(
                     receivedDateMs = Formatters.todayStartEpochMs()
                 )
             }.onSuccess {
-                _events.emit("Marked as Received")
+                _events.emit(
+                    HomeUiEvent(
+                        message = "Marked ${entry.platformOrPerson} as Received",
+                        undoLabel = "Undo",
+                        onUndo = {
+                            viewModelScope.launch {
+                                runCatching { trackerRepository.upsertEntry(snapshot) }
+                            }
+                        }
+                    )
+                )
             }.onFailure { err ->
-                _events.emit("Could not update entry: ${err.message ?: "unexpected error"}")
+                _events.emit(HomeUiEvent("Could not update entry: ${err.message ?: "unexpected error"}"))
             }
         }
     }

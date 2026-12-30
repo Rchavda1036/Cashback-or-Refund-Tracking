@@ -1,5 +1,7 @@
 package com.roniapps.paybacktracker.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -7,16 +9,32 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -27,6 +45,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -40,14 +60,14 @@ import com.roniapps.paybacktracker.ui.theme.TypeAccents
 import kotlin.math.abs
 
 /**
- * Pure GPU-composited tactile spring press scale (zero layout reflow, 120fps smooth).
+ * Pure GPU-composited tactile spring press scale (zero recomposition per animation frame).
  */
 fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.965f
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -56,9 +76,32 @@ fun Modifier.pressScale(
         label = "press_scale"
     )
     this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
     }
+}
+
+/**
+ * Subtle animated hover border/background helper for tablet mouse/trackpad users.
+ */
+@Composable
+fun rememberHoverBorderColor(
+    interactionSource: MutableInteractionSource,
+    isSelected: Boolean = false
+): Color {
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val target = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        hovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val color by animateColorAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 150, easing = EaseOutEmphasized),
+        label = "hover_border"
+    )
+    return color
 }
 
 @Composable
@@ -130,15 +173,23 @@ fun AnimatedCurrencyText(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val animatedValue by animateFloatAsState(
+    val animatedState = animateFloatAsState(
         targetValue = targetAmount.toFloat(),
         animationSpec = tween(durationMillis = 320, easing = EaseOutEmphasized),
         label = "currency_count"
     )
-    val display = if (abs(animatedValue - targetAmount.toFloat()) < 0.01f) {
-        Formatters.formatAmount(targetAmount, currencySymbol)
-    } else {
-        Formatters.formatAmount(animatedValue.toDouble(), currencySymbol)
+    val latestTarget by rememberUpdatedState(targetAmount)
+    val latestSymbol by rememberUpdatedState(currencySymbol)
+    val display by remember {
+        derivedStateOf {
+            val current = animatedState.value
+            val exact = latestTarget
+            if (abs(current - exact.toFloat()) < 0.01f) {
+                Formatters.formatAmount(exact, latestSymbol)
+            } else {
+                Formatters.formatAmount(current.toDouble(), latestSymbol)
+            }
+        }
     }
     Text(
         text = display,
@@ -150,7 +201,7 @@ fun AnimatedCurrencyText(
 }
 
 /**
- * Ultra-lightweight pure Compose Canvas donut chart (zero chart library bloat, 120fps GPU strokes).
+ * Ultra-lightweight pure Compose Canvas donut chart (sweep value read solely inside Draw phase).
  */
 @Composable
 fun RecoveryDonutChart(
@@ -164,19 +215,22 @@ fun RecoveryDonutChart(
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val total = remember(items) { items.sumOf { it.totalAmount } }
 
-    val progressAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    val progressAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
         progressAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 480, easing = EaseOutEmphasized)
         )
     }
-    val progress = progressAnim.value
-    val animatedPercent by animateFloatAsState(
+    val progressState = progressAnim.asState()
+    val animatedPercentState = animateFloatAsState(
         targetValue = (recoveryRate * 100f).coerceIn(0f, 100f),
         animationSpec = tween(durationMillis = 420, easing = EaseOutEmphasized),
         label = "donut_pct"
     )
+    val pctLabel by remember {
+        derivedStateOf { "${animatedPercentState.value.toInt()}%" }
+    }
 
     val colors = remember(isDark) {
         mapOf(
@@ -189,6 +243,7 @@ fun RecoveryDonutChart(
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
+            val progress = progressState.value
             val strokePx = strokeWidth.toPx()
             val inset = strokePx / 2f
             val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
@@ -228,7 +283,7 @@ fun RecoveryDonutChart(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "${animatedPercent.toInt()}%",
+                text = pctLabel,
                 style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -239,4 +294,117 @@ fun RecoveryDonutChart(
             )
         }
     }
+}
+
+/**
+ * Start-to-end swipe gesture to mark an open entry as Received with a haptic tick.
+ * Snaps back safely (returns false) so the card's status chip morphs in-place or slides out
+ * cleanly via animateItem() when filtered.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeToReceiveRow(
+    enabled: Boolean,
+    onMarkReceived: () -> Unit,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 16.dp,
+    content: @Composable () -> Unit
+) {
+    if (!enabled) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+
+    val haptic = LocalHapticFeedback.current
+    val latestCallback by rememberUpdatedState(onMarkReceived)
+    var didTriggerHaptic by remember { mutableStateOf(false) }
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestCallback()
+            }
+            false
+        }
+    )
+
+    // Subtle haptic tick when user pulls past swipe target before release
+    LaunchedEffect(dismissState.targetValue) {
+        if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd && !didTriggerHaptic) {
+            didTriggerHaptic = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else if (dismissState.targetValue == SwipeToDismissBoxValue.Settled) {
+            didTriggerHaptic = false
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            val active = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
+            val bgColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                },
+                animationSpec = tween(durationMillis = 160, easing = EaseOutEmphasized),
+                label = "swipe_bg"
+            )
+            val fgColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                animationSpec = tween(durationMillis = 160, easing = EaseOutEmphasized),
+                label = "swipe_fg"
+            )
+            val iconScale = animateFloatAsState(
+                targetValue = if (active) 1.15f else 0.9f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "swipe_icon_scale"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.CheckCircle,
+                        contentDescription = "Mark received",
+                        tint = fgColor,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                val s = iconScale.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                    )
+                    Text(
+                        text = if (active) "Release to mark received" else "Mark received",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = fgColor
+                    )
+                }
+            }
+        },
+        content = { content() }
+    )
 }

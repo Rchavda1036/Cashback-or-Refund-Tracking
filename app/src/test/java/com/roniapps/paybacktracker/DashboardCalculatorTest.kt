@@ -141,4 +141,53 @@ class DashboardCalculatorTest {
         assertEquals(500.0, summary.overdueAmount, 0.001)
         assertEquals(1, summary.actionNeeded.size)
     }
+
+    @Test
+    fun `expiring soon open entries appear in actionNeeded sorted after overdue and before disputed`() {
+        val disputed = TrackerEntry(
+            id = 10L,
+            type = EntryType.REFUND,
+            platformOrPerson = "Amazon",
+            expectedAmount = 300.0,
+            entryDate = epochDay(2026, 12, 10),
+            status = EntryStatus.DISPUTED
+        )
+        val expiringSoon = TrackerEntry(
+            id = 11L,
+            type = EntryType.REWARD_VOUCHER,
+            platformOrPerson = "Flipkart",
+            expectedAmount = 200.0,
+            entryDate = epochDay(2026, 12, 1),
+            expiryDate = epochDay(2027, 1, 2),
+            status = EntryStatus.PENDING
+        )
+        val expiringLater = TrackerEntry(
+            id = 12L,
+            type = EntryType.REWARD_VOUCHER,
+            platformOrPerson = "Myntra",
+            expectedAmount = 150.0,
+            entryDate = epochDay(2026, 12, 1),
+            expiryDate = epochDay(2027, 2, 15),
+            status = EntryStatus.PENDING
+        )
+        val overdue = TrackerEntry(
+            id = 13L,
+            type = EntryType.CASHBACK,
+            platformOrPerson = "CRED",
+            expectedAmount = 100.0,
+            entryDate = epochDay(2026, 12, 1),
+            dueDate = epochDay(2026, 12, 20),
+            status = EntryStatus.PENDING
+        )
+
+        val summary = DashboardCalculator.compute(
+            allEntries = listOf(disputed, expiringLater, expiringSoon, overdue),
+            showPersonalLending = true,
+            todayStartEpochMs = todayStart,
+            currentMonth = currentMonth,
+            zoneId = zone
+        )
+        assertEquals(1, summary.expiringSoonCount)
+        assertEquals(listOf(13L, 11L, 10L), summary.actionNeeded.map { it.id })
+    }
 }

@@ -647,7 +647,7 @@ private fun AccentColorSwatchRow(
             AccentPalettes.all.forEach { spec ->
                 val isSelected = spec.accent == selectedAccent
                 val interactionSource = remember { MutableInteractionSource() }
-                val ringScale by animateFloatAsState(
+                val ringScaleState = animateFloatAsState(
                     targetValue = if (isSelected) 1.06f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -672,8 +672,9 @@ private fun AccentColorSwatchRow(
                         modifier = Modifier
                             .size(38.dp)
                             .graphicsLayer {
-                                scaleX = ringScale
-                                scaleY = ringScale
+                                val s = ringScaleState.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,

@@ -99,6 +99,13 @@ data class TrackerEntry(
         val v = variance ?: return false
         return abs(v) >= 0.005
     }
+
+    fun isExpiringSoon(todayStartEpochMs: Long, withinDays: Long = 7L): Boolean {
+        val exp = expiryDate ?: return false
+        if (!status.isOpen) return false
+        val cutoff = todayStartEpochMs + withinDays * 86_400_000L
+        return exp <= cutoff
+    }
 }
 
 data class AccountItem(
@@ -140,6 +147,7 @@ data class DashboardSummary(
     val processingCount: Int = 0,
     val overdueAmount: Double = 0.0,
     val overdueCount: Int = 0,
+    val expiringSoonCount: Int = 0,
     val disputedAmount: Double = 0.0,
     val disputedCount: Int = 0,
     val totalReceivedThisMonth: Double = 0.0,
@@ -182,6 +190,7 @@ object DashboardCalculator {
         var processingCount = 0
         var overdueAmount = 0.0
         var overdueCount = 0
+        var expiringSoonCount = 0
         var disputedAmount = 0.0
         var disputedCount = 0
         var receivedThisMonth = 0.0
@@ -213,10 +222,16 @@ object DashboardCalculator {
                 pendingCount++
                 typePending[tIdx] += remaining
 
+                val expiringSoon = entry.isExpiringSoon(todayStartEpochMs)
+                if (expiringSoon) {
+                    expiringSoonCount++
+                }
+
                 when (effStatus) {
                     EntryStatus.PROCESSING -> {
                         processingAmount += remaining
                         processingCount++
+                        if (expiringSoon) actionNeeded.add(entry)
                     }
                     EntryStatus.OVERDUE -> {
                         overdueAmount += remaining
@@ -228,7 +243,7 @@ object DashboardCalculator {
                         disputedCount++
                         actionNeeded.add(entry)
                     }
-                    else -> Unit
+                    else -> if (expiringSoon) actionNeeded.add(entry)
                 }
             }
 
@@ -245,6 +260,20 @@ object DashboardCalculator {
                 }
             }
         }
+
+        // Priority order: Overdue first, then Expiring soonest, then Disputed
+        actionNeeded.sortWith(
+            compareBy<TrackerEntry> { entry ->
+                val eff = entry.effectiveStatusAtDayStart(todayStartEpochMs)
+                when {
+                    eff == EntryStatus.OVERDUE -> 0
+                    entry.isExpiringSoon(todayStartEpochMs) -> 1
+                    eff == EntryStatus.DISPUTED -> 2
+                    else -> 3
+                }
+            }.thenBy { it.expiryDate ?: it.dueDate ?: Long.MAX_VALUE }
+                .thenByDescending { it.remainingAmount }
+        )
 
         val breakdown = EntryType.entries
             .filter { showPersonalLending || it != EntryType.MONEY_LENT }
@@ -265,9 +294,7 @@ object DashboardCalculator {
             0f
         }
 
-        val sortedActionNeeded = actionNeeded
-            .sortedWith(compareBy<TrackerEntry> { it.effectiveStatusAtDayStart(todayStartEpochMs) != EntryStatus.OVERDUE }.thenBy { it.dueDate ?: Long.MAX_VALUE })
-            .take(5)
+        val sortedActionNeeded = actionNeeded.take(6)
 
         val recentEntries = visible
             .sortedWith(compareByDescending<TrackerEntry> { it.entryDate }.thenByDescending { it.id })
@@ -280,6 +307,7 @@ object DashboardCalculator {
             processingCount = processingCount,
             overdueAmount = overdueAmount,
             overdueCount = overdueCount,
+            expiringSoonCount = expiringSoonCount,
             disputedAmount = disputedAmount,
             disputedCount = disputedCount,
             totalReceivedThisMonth = receivedThisMonth,

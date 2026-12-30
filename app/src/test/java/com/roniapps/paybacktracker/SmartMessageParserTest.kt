@@ -85,4 +85,18 @@ class SmartMessageParserTest {
         val result = parser.parse("Hey, see you at dinner tonight!", todayLocalDate = today)
         assertFalse(result.hasAnyField)
     }
+
+    @Test
+    fun `assigns High, Medium, and Low parse confidence appropriately`() {
+        val high = parser.parse(
+            "Refund of Rs. 500 for Order ID 405-1111111-2222222 from Amazon credited.",
+            todayLocalDate = today
+        )
+        val medium = parser.parse("Refund of Rs. 250 from Swiggy", todayLocalDate = today)
+        val low = parser.parse("Amount Rs. 99", todayLocalDate = today)
+
+        assertEquals(com.roniapps.paybacktracker.domain.matcher.ParseConfidence.HIGH, high.confidence)
+        assertEquals(com.roniapps.paybacktracker.domain.matcher.ParseConfidence.MEDIUM, medium.confidence)
+        assertEquals(com.roniapps.paybacktracker.domain.matcher.ParseConfidence.LOW, low.confidence)
+    }
 }

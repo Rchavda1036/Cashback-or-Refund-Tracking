@@ -30,14 +30,14 @@ val hasReleaseSigning = releaseKeystorePath != null &&
 
 android {
     namespace = "com.roniapps.paybacktracker"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.roniapps.paybacktracker"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

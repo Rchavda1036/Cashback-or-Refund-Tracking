@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,13 +66,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.roniapps.paybacktracker.domain.matcher.ParseConfidence
 import com.roniapps.paybacktracker.domain.model.AccountItem
 import com.roniapps.paybacktracker.domain.model.AppSettings
 import com.roniapps.paybacktracker.domain.model.CategoryItem
@@ -82,6 +87,8 @@ import com.roniapps.paybacktracker.ui.components.AppIcons
 import com.roniapps.paybacktracker.ui.components.Formatters
 import com.roniapps.paybacktracker.ui.theme.ANIM_DURATION_MS
 import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
+import com.roniapps.paybacktracker.ui.theme.LocalIsDarkTheme
+import com.roniapps.paybacktracker.ui.theme.StatusColors
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -90,7 +97,22 @@ import kotlin.math.abs
 
 private enum class DateFieldTarget { ENTRY, DUE, RECEIVED, EXPIRY }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private object AutoFillFieldKey {
+    const val TYPE = "type"
+    const val PLATFORM = "platform"
+    const val EXPECTED = "expected"
+    const val ACTUAL = "actual"
+    const val STATUS = "status"
+    const val ACCOUNT = "account"
+    const val REF_ID = "referenceId"
+    const val SUPPORT_ID = "supportId"
+    const val ENTRY_DATE = "entryDate"
+}
+
+/**
+ * Phone ModalBottomSheet wrapper around the reusable EntryFormContent.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditEntrySheet(
     initialEntry: TrackerEntry?,
@@ -108,13 +130,116 @@ fun AddEditEntrySheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null
+    ) {
+        EntryFormContent(
+            initialEntry = initialEntry,
+            initialParseOutcome = initialParseOutcome,
+            autoPasteOnOpen = autoPasteOnOpen,
+            settings = settings,
+            platforms = platforms,
+            categories = categories,
+            accounts = accounts,
+            onParseMessage = onParseMessage,
+            onImportAttachment = onImportAttachment,
+            onDeleteAttachment = onDeleteAttachment,
+            onAddCustomCategory = onAddCustomCategory,
+            onSave = onSave,
+            onDismiss = onDismiss,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 760.dp)
+                .imePadding()
+                .navigationBarsPadding()
+        )
+    }
+}
+
+/**
+ * Tablet side-panel wrapper around EntryFormContent so the Ledger remains visible while editing.
+ */
+@Composable
+fun EntrySidePanel(
+    initialEntry: TrackerEntry?,
+    initialParseOutcome: SmartParseOutcome? = null,
+    autoPasteOnOpen: Boolean = false,
+    settings: AppSettings,
+    platforms: List<PlatformSuggestion>,
+    categories: List<CategoryItem>,
+    accounts: List<AccountItem>,
+    onParseMessage: suspend (String) -> SmartParseOutcome,
+    onImportAttachment: suspend (Uri) -> Result<String>,
+    onDeleteAttachment: suspend (String?) -> Unit,
+    onAddCustomCategory: (String) -> Unit,
+    onSave: (TrackerEntry) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 6.dp
+    ) {
+        EntryFormContent(
+            initialEntry = initialEntry,
+            initialParseOutcome = initialParseOutcome,
+            autoPasteOnOpen = autoPasteOnOpen,
+            settings = settings,
+            platforms = platforms,
+            categories = categories,
+            accounts = accounts,
+            onParseMessage = onParseMessage,
+            onImportAttachment = onImportAttachment,
+            onDeleteAttachment = onDeleteAttachment,
+            onAddCustomCategory = onAddCustomCategory,
+            onSave = onSave,
+            onDismiss = onDismiss,
+            modifier = Modifier
+                .fillMaxHeight()
+                .imePadding()
+                .navigationBarsPadding()
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun EntryFormContent(
+    initialEntry: TrackerEntry?,
+    initialParseOutcome: SmartParseOutcome? = null,
+    autoPasteOnOpen: Boolean = false,
+    settings: AppSettings,
+    platforms: List<PlatformSuggestion>,
+    categories: List<CategoryItem>,
+    accounts: List<AccountItem>,
+    onParseMessage: suspend (String) -> SmartParseOutcome,
+    onImportAttachment: suspend (Uri) -> Result<String>,
+    onDeleteAttachment: suspend (String?) -> Unit,
+    onAddCustomCategory: (String) -> Unit,
+    onSave: (TrackerEntry) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
 
     var activeEntryId by remember(initialEntry) { mutableStateOf(initialEntry?.id ?: 0L) }
     var matchedOpenCandidate by remember(initialParseOutcome) {
         mutableStateOf<SmsMatchCandidate?>(initialParseOutcome?.matchedOpenEntry)
+    }
+    var parseConfidence by remember(initialParseOutcome) {
+        mutableStateOf<ParseConfidence?>(
+            initialParseOutcome?.parsed?.takeIf { it.hasAnyField }?.confidence
+        )
+    }
+    var highlightedFields by remember(initialParseOutcome) {
+        mutableStateOf<Set<String>>(emptySet())
     }
     var parseBannerText by remember(initialParseOutcome) {
         mutableStateOf(
@@ -209,30 +334,54 @@ fun AddEditEntrySheet(
         val parsed = outcome.parsed
         if (!parsed.hasAnyField) {
             parseBannerText = "No refund, amount, or order details detected in $sourceLabel."
+            parseConfidence = null
+            highlightedFields = emptySet()
             matchedOpenCandidate = null
             return
         }
-        parsed.type?.takeIf { it in availableTypes }?.let { type = it }
-        parsed.platformOrPerson?.let { platformOrPerson = it }
+        val filled = mutableSetOf<String>()
+        parsed.type?.takeIf { it in availableTypes }?.let {
+            type = it
+            filled += AutoFillFieldKey.TYPE
+        }
+        parsed.platformOrPerson?.let {
+            platformOrPerson = it
+            filled += AutoFillFieldKey.PLATFORM
+        }
         parsed.amount?.let { amt ->
             val formatted = Formatters.formatEditableAmount(amt)
             if (expectedAmountText.isBlank() || activeEntryId == 0L) {
                 expectedAmountText = formatted
+                filled += AutoFillFieldKey.EXPECTED
             }
             if (parsed.suggestedStatus == EntryStatus.RECEIVED || parsed.suggestedStatus == EntryStatus.PARTIALLY_RECEIVED) {
                 actualAmountText = formatted
+                filled += AutoFillFieldKey.ACTUAL
             }
         }
         parsed.suggestedStatus?.let { st ->
             status = st
+            filled += AutoFillFieldKey.STATUS
             if (st == EntryStatus.RECEIVED || st == EntryStatus.PARTIALLY_RECEIVED) {
                 receivedDate = parsed.dateEpochMs ?: Formatters.todayStartEpochMs()
             }
         }
-        parsed.referenceId?.let { referenceId = it }
-        parsed.supportId?.let { supportId = it }
-        parsed.matchedAccountLabel?.let { receiveInAccount = it }
-        parsed.dateEpochMs?.let { entryDate = it }
+        parsed.referenceId?.let {
+            referenceId = it
+            filled += AutoFillFieldKey.REF_ID
+        }
+        parsed.supportId?.let {
+            supportId = it
+            filled += AutoFillFieldKey.SUPPORT_ID
+        }
+        parsed.matchedAccountLabel?.let {
+            receiveInAccount = it
+            filled += AutoFillFieldKey.ACCOUNT
+        }
+        parsed.dateEpochMs?.let {
+            entryDate = it
+            filled += AutoFillFieldKey.ENTRY_DATE
+        }
         parsed.messageHash?.let { matchedSmsHash = it }
 
         if (parsed.referenceId != null || parsed.supportId != null || parsed.matchedAccountLabel != null || actualAmountText.isNotBlank()) {
@@ -240,6 +389,8 @@ fun AddEditEntrySheet(
         }
         showPlatformSuggestions = false
         errorText = null
+        highlightedFields = filled
+        parseConfidence = parsed.confidence
         matchedOpenCandidate = outcome.matchedOpenEntry
         parseBannerText = "Auto-filled from $sourceLabel: ${parsed.summaryLabels().joinToString(", ")}"
     }
@@ -252,9 +403,12 @@ fun AddEditEntrySheet(
 
     LaunchedEffect(autoPasteOnOpen) {
         if (autoPasteOnOpen) {
-            val clipText = clipboard.getText()?.text.orEmpty()
+            val clipText = clipboard.getClipEntry()?.clipData?.let { data ->
+                if (data.itemCount > 0) data.getItemAt(0).text?.toString() else null
+            }.orEmpty()
             if (clipText.isBlank()) {
                 parseBannerText = "Clipboard is empty. Copy an SMS, email, or WhatsApp message first."
+                parseConfidence = null
             } else {
                 val outcome = onParseMessage(clipText)
                 applyParsedOutcome(outcome, "clipboard")
@@ -268,10 +422,11 @@ fun AddEditEntrySheet(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+            val appResolver = context.applicationContext.contentResolver
             scope.launch {
                 val name = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.query(
+                        appResolver.query(
                             uri,
                             arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
                             null,
@@ -284,6 +439,7 @@ fun AddEditEntrySheet(
                 }
                 if (!name.isNullOrBlank()) {
                     platformOrPerson = name
+                    highlightedFields = highlightedFields - AutoFillFieldKey.PLATFORM
                     showPlatformSuggestions = false
                     errorText = null
                 }
@@ -323,84 +479,115 @@ fun AddEditEntrySheet(
 
     val expectedNumeric = Formatters.parsePositiveAmount(expectedAmountText)
     val actualNumeric = Formatters.parsePositiveAmount(actualAmountText)
+    val primaryColor = MaterialTheme.colorScheme.primary
 
-    ModalBottomSheet(
-        onDismissRequest = {
-            newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
-            onDismiss()
-        },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
+    @Composable
+    fun autoFillFieldColors(key: String) = if (key in highlightedFields) {
+        OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = primaryColor.copy(alpha = 0.72f),
+            focusedBorderColor = primaryColor,
+            unfocusedContainerColor = primaryColor.copy(alpha = 0.06f),
+            focusedContainerColor = primaryColor.copy(alpha = 0.04f)
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors()
+    }
+
+    Column(modifier = modifier) {
+        // Header (pinned at top)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .imePadding()
-                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column {
                 Text(
                     text = if (isEditing) "Edit Entry #${activeEntryId.toString().padStart(3, '0')}" else "New Entry",
                     style = MaterialTheme.typography.titleMedium
                 )
-                IconButton(onClick = {
-                    newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
-                    onDismiss()
-                }) {
-                    Icon(Icons.Default.Close, contentDescription = "Close")
+                if (highlightedFields.isNotEmpty()) {
+                    Text(
+                        text = "${highlightedFields.size} fields auto-filled — highlighted to review",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
+            IconButton(onClick = {
+                newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
+                onDismiss()
+            }) {
+                Icon(Icons.Default.Close, contentDescription = "Close")
+            }
+        }
 
+        // Scrollable form body
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+        ) {
             // Offline Smart SMS Paste Button (zero permissions!)
             OutlinedButton(
                 onClick = {
-                    val clipText = clipboard.getText()?.text.orEmpty()
-                    if (clipText.isBlank()) {
-                        parseBannerText = "Clipboard is empty. Copy an SMS, email, or WhatsApp message first."
-                    } else {
-                        scope.launch {
+                    scope.launch {
+                        val clipText = clipboard.getClipEntry()?.clipData?.let { data ->
+                            if (data.itemCount > 0) data.getItemAt(0).text?.toString() else null
+                        }.orEmpty()
+                        if (clipText.isBlank()) {
+                            parseBannerText = "Clipboard is empty. Copy an SMS, email, or WhatsApp message first."
+                            parseConfidence = null
+                        } else {
                             val outcome = onParseMessage(clipText)
                             applyParsedOutcome(outcome, "clipboard")
                         }
                     }
                 },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
                     imageVector = AppIcons.Paste,
                     contentDescription = null,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Paste SMS / Message to Auto-Fill", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             if (parseBannerText != null) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    color = primaryColor.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.28f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = parseBannerText.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        parseConfidence?.let { conf ->
+                            ConfidenceBadge(confidence = conf)
+                        }
+                        Text(
+                            text = parseBannerText.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
             // Optional match suggestion when pasted/shared text matches an existing open entry
             matchedOpenCandidate?.let { candidate ->
                 if (candidate.entry.id != activeEntryId) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.background,
@@ -447,6 +634,7 @@ fun AddEditEntrySheet(
                                 attachmentPath = existing.attachmentPath
                                 status = candidate.suggestedStatus
                                 matchedSmsHash = candidate.smsHash
+                                highlightedFields = setOf(AutoFillFieldKey.ACTUAL, AutoFillFieldKey.STATUS)
                                 showOptionalFields = true
                                 matchedOpenCandidate = null
                                 parseBannerText = "Ready to update ${existing.formattedId} as ${candidate.suggestedStatus.label}."
@@ -458,37 +646,57 @@ fun AddEditEntrySheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 1. Type (Mandatory)
-            Text(
-                text = "Type *",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                availableTypes.forEach { option ->
-                    FilterChip(
-                        selected = type == option,
-                        onClick = { type = option },
-                        label = { Text(option.label, maxLines = 1) }
+            // 1. Expected Amount FIRST (prominent tabular numerals)
+            OutlinedTextField(
+                value = expectedAmountText,
+                onValueChange = { input ->
+                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                        expectedAmountText = input
+                        highlightedFields = highlightedFields - AutoFillFieldKey.EXPECTED
+                        errorText = null
+                    }
+                },
+                label = { Text("Expected Amount *") },
+                prefix = {
+                    Text(
+                        text = "${settings.currencySymbol} ",
+                        style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
                     )
-                }
-            }
+                },
+                supportingText = {
+                    Text(
+                        text = if (AutoFillFieldKey.EXPECTED in highlightedFields) {
+                            "Auto-filled · verify amount you expect back"
+                        } else {
+                            "Amount you expect to get back"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (AutoFillFieldKey.EXPECTED in highlightedFields) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                },
+                textStyle = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = autoFillFieldColors(AutoFillFieldKey.EXPECTED),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 2. Platform / Person (Mandatory) — native ACTION_PICK contact picker for MONEY_LENT
+            // 2. Platform / Merchant (searchable + native contact picker for Money Lent)
             OutlinedTextField(
                 value = platformOrPerson,
                 onValueChange = {
                     platformOrPerson = it
+                    highlightedFields = highlightedFields - AutoFillFieldKey.PLATFORM
                     showPlatformSuggestions = true
                     errorText = null
                 },
@@ -501,7 +709,18 @@ fun AddEditEntrySheet(
                         else "e.g., IRCTC, Amazon, Swiggy or custom"
                     )
                 },
+                supportingText = if (AutoFillFieldKey.PLATFORM in highlightedFields) {
+                    {
+                        Text(
+                            "Auto-filled from message",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                } else null,
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = autoFillFieldColors(AutoFillFieldKey.PLATFORM),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 trailingIcon = {
                     if (type == EntryType.MONEY_LENT) {
@@ -517,7 +736,10 @@ fun AddEditEntrySheet(
                             )
                         }
                     } else if (platformOrPerson.isNotEmpty()) {
-                        IconButton(onClick = { platformOrPerson = "" }) {
+                        IconButton(onClick = {
+                            platformOrPerson = ""
+                            highlightedFields = highlightedFields - AutoFillFieldKey.PLATFORM
+                        }) {
                             Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                         }
                     }
@@ -525,7 +747,6 @@ fun AddEditEntrySheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // GPU-composited alpha+scale transition (no layout-reflow expandVertically)
             AnimatedVisibility(
                 visible = showPlatformSuggestions && filteredSuggestions.isNotEmpty(),
                 enter = fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
@@ -537,7 +758,7 @@ fun AddEditEntrySheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
-                        .heightIn(max = 180.dp),
+                        .heightIn(max = 172.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.background,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -549,6 +770,7 @@ fun AddEditEntrySheet(
                                     .fillMaxWidth()
                                     .clickable {
                                         platformOrPerson = suggestion.name
+                                        highlightedFields = highlightedFields - AutoFillFieldKey.PLATFORM
                                         showPlatformSuggestions = false
                                     }
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -595,41 +817,97 @@ fun AddEditEntrySheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Expected Amount (Mandatory)
-            OutlinedTextField(
-                value = expectedAmountText,
-                onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-                        expectedAmountText = input
-                        errorText = null
-                    }
-                },
-                label = { Text("Expected Amount *") },
-                prefix = {
-                    Text(
-                        text = "${settings.currencySymbol} ",
-                        style = TabularNumberStyle.copy(fontWeight = FontWeight.Medium)
-                    )
-                },
-                supportingText = {
-                    Text(
-                        text = "Amount you expect to get back",
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                textStyle = MaterialTheme.typography.bodyLarge.merge(TabularNumberStyle),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            // 3. Type chips (mandatory)
+            FieldSectionLabel(
+                label = "Type *",
+                autoFilled = AutoFillFieldKey.TYPE in highlightedFields
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                availableTypes.forEach { option ->
+                    FilterChip(
+                        selected = type == option,
+                        onClick = {
+                            type = option
+                            highlightedFields = highlightedFields - AutoFillFieldKey.TYPE
+                        },
+                        label = { Text(option.label, maxLines = 1) }
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 4. Status (Mandatory)
+            // 4. Category chips upfront (still optional!)
             Text(
-                text = "Status *",
+                text = "Category",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                categories.forEach { cat ->
+                    FilterChip(
+                        selected = category.equals(cat.name, ignoreCase = true),
+                        onClick = {
+                            category = if (category.equals(cat.name, ignoreCase = true)) "" else cat.name
+                        },
+                        label = { Text(cat.name) }
+                    )
+                }
+                FilterChip(
+                    selected = showCustomCategoryInput,
+                    onClick = { showCustomCategoryInput = !showCustomCategoryInput },
+                    label = { Text("+ Custom") }
+                )
+            }
+            if (showCustomCategoryInput) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customCategoryDraft,
+                        onValueChange = { customCategoryDraft = it },
+                        label = { Text("New category") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val clean = customCategoryDraft.trim()
+                            if (clean.isNotEmpty()) {
+                                onAddCustomCategory(clean)
+                                category = clean
+                                customCategoryDraft = ""
+                                showCustomCategoryInput = false
+                            }
+                        }
+                    ) {
+                        Text("Add")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 5. Status chips (mandatory)
+            FieldSectionLabel(
+                label = "Status *",
+                autoFilled = AutoFillFieldKey.STATUS in highlightedFields
             )
             Spacer(modifier = Modifier.height(4.dp))
             FlowRow(
@@ -641,6 +919,7 @@ fun AddEditEntrySheet(
                         selected = status == st,
                         onClick = {
                             status = st
+                            highlightedFields = highlightedFields - AutoFillFieldKey.STATUS
                             when (st) {
                                 EntryStatus.RECEIVED -> {
                                     if (receivedDate == null) receivedDate = Formatters.todayStartEpochMs()
@@ -659,7 +938,7 @@ fun AddEditEntrySheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier
@@ -690,75 +969,17 @@ fun AddEditEntrySheet(
                     scaleOut(targetScale = 0.985f, animationSpec = tween(150, easing = EaseOutEmphasized))
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Category + Add Custom
-                    Column {
-                        Text(
-                            text = "Category",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            categories.forEach { cat ->
-                                FilterChip(
-                                    selected = category.equals(cat.name, ignoreCase = true),
-                                    onClick = {
-                                        category = if (category.equals(cat.name, ignoreCase = true)) "" else cat.name
-                                    },
-                                    label = { Text(cat.name) }
-                                )
-                            }
-                            FilterChip(
-                                selected = showCustomCategoryInput,
-                                onClick = { showCustomCategoryInput = !showCustomCategoryInput },
-                                label = { Text("+ Custom") }
-                            )
-                        }
-                        if (showCustomCategoryInput) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = customCategoryDraft,
-                                    onValueChange = { customCategoryDraft = it },
-                                    label = { Text("New category") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        val clean = customCategoryDraft.trim()
-                                        if (clean.isNotEmpty()) {
-                                            onAddCustomCategory(clean)
-                                            category = clean
-                                            customCategoryDraft = ""
-                                            showCustomCategoryInput = false
-                                        }
-                                    }
-                                ) {
-                                    Text("Add")
-                                }
-                            }
-                        }
-                    }
-
                     OutlinedTextField(
                         value = actualAmountText,
                         onValueChange = { input ->
                             if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
                                 actualAmountText = input
+                                highlightedFields = highlightedFields - AutoFillFieldKey.ACTUAL
                             }
                         },
                         label = { Text("Actual Amount Received") },
@@ -777,8 +998,11 @@ fun AddEditEntrySheet(
                                     ""
                                 }
                                 Text(message + tip, style = TabularNumberStyle)
+                            } else if (AutoFillFieldKey.ACTUAL in highlightedFields) {
+                                Text("Auto-filled from message", color = MaterialTheme.colorScheme.primary)
                             }
                         },
+                        colors = autoFillFieldColors(AutoFillFieldKey.ACTUAL),
                         textStyle = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -789,9 +1013,16 @@ fun AddEditEntrySheet(
                         Column {
                             OutlinedTextField(
                                 value = receiveInAccount,
-                                onValueChange = { receiveInAccount = it },
+                                onValueChange = {
+                                    receiveInAccount = it
+                                    highlightedFields = highlightedFields - AutoFillFieldKey.ACCOUNT
+                                },
                                 label = { Text("Receive In Account (Encrypted)") },
                                 placeholder = { Text("e.g., HDFC Savings ••4821 or Cash") },
+                                supportingText = if (AutoFillFieldKey.ACCOUNT in highlightedFields) {
+                                    { Text("Auto-filled from message", color = MaterialTheme.colorScheme.primary) }
+                                } else null,
+                                colors = autoFillFieldColors(AutoFillFieldKey.ACCOUNT),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -806,7 +1037,10 @@ fun AddEditEntrySheet(
                                     accounts.forEach { acc ->
                                         FilterChip(
                                             selected = receiveInAccount == acc.displayLabel,
-                                            onClick = { receiveInAccount = acc.displayLabel },
+                                            onClick = {
+                                                receiveInAccount = acc.displayLabel
+                                                highlightedFields = highlightedFields - AutoFillFieldKey.ACCOUNT
+                                            },
                                             label = { Text(acc.displayLabel, maxLines = 1) }
                                         )
                                     }
@@ -818,9 +1052,16 @@ fun AddEditEntrySheet(
                     if (settings.showReferenceId) {
                         OutlinedTextField(
                             value = referenceId,
-                            onValueChange = { referenceId = it },
+                            onValueChange = {
+                                referenceId = it
+                                highlightedFields = highlightedFields - AutoFillFieldKey.REF_ID
+                            },
                             label = { Text("Order ID / PNR / Ref #") },
                             placeholder = { Text("Auto-filled when pasting or sharing messages") },
+                            supportingText = if (AutoFillFieldKey.REF_ID in highlightedFields) {
+                                { Text("Auto-filled from message", color = MaterialTheme.colorScheme.primary) }
+                            } else null,
+                            colors = autoFillFieldColors(AutoFillFieldKey.REF_ID),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -829,8 +1070,15 @@ fun AddEditEntrySheet(
                     if (settings.showSupportId) {
                         OutlinedTextField(
                             value = supportId,
-                            onValueChange = { supportId = it },
+                            onValueChange = {
+                                supportId = it
+                                highlightedFields = highlightedFields - AutoFillFieldKey.SUPPORT_ID
+                            },
                             label = { Text("Support / Complaint Ticket ID") },
+                            supportingText = if (AutoFillFieldKey.SUPPORT_ID in highlightedFields) {
+                                { Text("Auto-filled from message", color = MaterialTheme.colorScheme.primary) }
+                            } else null,
+                            colors = autoFillFieldColors(AutoFillFieldKey.SUPPORT_ID),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -841,8 +1089,9 @@ fun AddEditEntrySheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DateButtonField(
-                            label = "Entry Date",
+                            label = if (AutoFillFieldKey.ENTRY_DATE in highlightedFields) "Entry Date · Auto" else "Entry Date",
                             value = Formatters.formatFullDate(entryDate),
+                            highlighted = AutoFillFieldKey.ENTRY_DATE in highlightedFields,
                             onClick = { activeDateTarget = DateFieldTarget.ENTRY },
                             modifier = Modifier.weight(1f)
                         )
@@ -957,71 +1206,75 @@ fun AddEditEntrySheet(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Sticky Save / Cancel bar pinned above keyboard
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        newTempAttachmentPath?.let { temp -> scope.launch { onDeleteAttachment(temp) } }
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = {
-                        val cleanName = platformOrPerson.trim()
-                        val amount = Formatters.parsePositiveAmount(expectedAmountText)
-                        when {
-                            cleanName.isEmpty() -> {
-                                errorText = "Please enter a platform or person name."
-                            }
-                            amount == null || amount <= 0.0 -> {
-                                errorText = "Please enter a valid expected amount greater than 0."
-                            }
-                            else -> {
-                                if (initialEntry?.attachmentPath != null &&
-                                    initialEntry.attachmentPath != attachmentPath
-                                ) {
-                                    scope.launch { onDeleteAttachment(initialEntry.attachmentPath) }
-                                }
-                                newTempAttachmentPath = null
-
-                                val saved = TrackerEntry(
-                                    id = activeEntryId,
-                                    type = type,
-                                    platformOrPerson = cleanName,
-                                    category = category.trim(),
-                                    expectedAmount = amount,
-                                    actualAmount = Formatters.parsePositiveAmount(actualAmountText),
-                                    receiveInAccount = receiveInAccount.trim().takeIf { it.isNotEmpty() },
-                                    referenceId = referenceId.trim().takeIf { it.isNotEmpty() },
-                                    supportId = supportId.trim().takeIf { it.isNotEmpty() },
-                                    entryDate = entryDate,
-                                    dueDate = dueDate,
-                                    receivedDate = receivedDate,
-                                    expiryDate = expiryDate,
-                                    status = status,
-                                    notes = notes.trim().takeIf { it.isNotEmpty() },
-                                    attachmentPath = attachmentPath,
-                                    matchedSmsHash = matchedSmsHash
-                                )
-                                onSave(saved)
-                            }
+                Text("Cancel")
+            }
+            Button(
+                onClick = {
+                    val cleanName = platformOrPerson.trim()
+                    val amount = Formatters.parsePositiveAmount(expectedAmountText)
+                    when {
+                        amount == null || amount <= 0.0 -> {
+                            errorText = "Please enter a valid expected amount greater than 0."
                         }
-                    },
-                    enabled = !isImportingAttachment,
-                    modifier = Modifier.weight(1.4f)
-                ) {
-                    Text(if (isEditing) "Save Changes" else "Save Entry")
-                }
+                        cleanName.isEmpty() -> {
+                            errorText = "Please enter a platform or person name."
+                        }
+                        else -> {
+                            if (initialEntry?.attachmentPath != null &&
+                                initialEntry.attachmentPath != attachmentPath
+                            ) {
+                                scope.launch { onDeleteAttachment(initialEntry.attachmentPath) }
+                            }
+                            newTempAttachmentPath = null
+
+                            val saved = TrackerEntry(
+                                id = activeEntryId,
+                                type = type,
+                                platformOrPerson = cleanName,
+                                category = category.trim(),
+                                expectedAmount = amount,
+                                actualAmount = Formatters.parsePositiveAmount(actualAmountText),
+                                receiveInAccount = receiveInAccount.trim().takeIf { it.isNotEmpty() },
+                                referenceId = referenceId.trim().takeIf { it.isNotEmpty() },
+                                supportId = supportId.trim().takeIf { it.isNotEmpty() },
+                                entryDate = entryDate,
+                                dueDate = dueDate,
+                                receivedDate = receivedDate,
+                                expiryDate = expiryDate,
+                                status = status,
+                                notes = notes.trim().takeIf { it.isNotEmpty() },
+                                attachmentPath = attachmentPath,
+                                matchedSmsHash = matchedSmsHash
+                            )
+                            onSave(saved)
+                        }
+                    }
+                },
+                enabled = !isImportingAttachment,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1.45f)
+            ) {
+                Text(if (isEditing) "Save Changes" else "Save Entry")
             }
         }
     }
@@ -1041,7 +1294,10 @@ fun AddEditEntrySheet(
                     val selected = pickerState.selectedDateMillis
                     if (selected != null) {
                         when (target) {
-                            DateFieldTarget.ENTRY -> entryDate = selected
+                            DateFieldTarget.ENTRY -> {
+                                entryDate = selected
+                                highlightedFields = highlightedFields - AutoFillFieldKey.ENTRY_DATE
+                            }
                             DateFieldTarget.DUE -> dueDate = selected
                             DateFieldTarget.RECEIVED -> receivedDate = selected
                             DateFieldTarget.EXPIRY -> expiryDate = selected
@@ -1064,9 +1320,54 @@ fun AddEditEntrySheet(
 }
 
 @Composable
+private fun FieldSectionLabel(label: String, autoFilled: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (autoFilled) {
+            Text(
+                text = "Auto-filled",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                    .padding(horizontal = 7.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceBadge(confidence: ParseConfidence) {
+    val isDark = LocalIsDarkTheme.current
+    val palette = when (confidence) {
+        ParseConfidence.HIGH -> if (isDark) StatusColors.receivedDark else StatusColors.receivedLight
+        ParseConfidence.MEDIUM -> if (isDark) StatusColors.disputedDark else StatusColors.disputedLight
+        ParseConfidence.LOW -> if (isDark) StatusColors.expiredDark else StatusColors.expiredLight
+    }
+    Text(
+        text = confidence.label,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = palette.fg,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.bg)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
 private fun DateButtonField(
     label: String,
     value: String,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
     onClear: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -1074,8 +1375,11 @@ private fun DateButtonField(
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.06f) else MaterialTheme.colorScheme.background,
+        border = BorderStroke(
+            1.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Row(
             modifier = Modifier
@@ -1088,7 +1392,7 @@ private fun DateButtonField(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = value,

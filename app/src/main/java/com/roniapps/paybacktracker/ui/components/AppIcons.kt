@@ -284,4 +284,34 @@ object AppIcons {
             }
         }
     }
+
+    val PartialCircle: ImageVector by lazy {
+        strokeIcon("PartialCircle") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3.5f)
+                curveTo(16.7f, 3.5f, 20.5f, 7.3f, 20.5f, 12f)
+                curveTo(20.5f, 16.7f, 16.7f, 20.5f, 12f, 20.5f)
+                curveTo(7.3f, 20.5f, 3.5f, 16.7f, 3.5f, 12f)
+                curveTo(3.5f, 7.3f, 7.3f, 3.5f, 12f, 3.5f); close()
+                moveTo(12f, 4f); lineTo(12f, 20f)
+                moveTo(12f, 8f); lineTo(17.5f, 8f)
+                moveTo(12f, 12f); lineTo(19.5f, 12f)
+                moveTo(12f, 16f); lineTo(17.5f, 16f)
+            }
+        }
+    }
+
+    val XCircle: ImageVector by lazy {
+        strokeIcon("XCircle") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3.5f)
+                curveTo(16.7f, 3.5f, 20.5f, 7.3f, 20.5f, 12f)
+                curveTo(20.5f, 16.7f, 16.7f, 20.5f, 12f, 20.5f)
+                curveTo(7.3f, 20.5f, 3.5f, 16.7f, 3.5f, 12f)
+                curveTo(3.5f, 7.3f, 7.3f, 3.5f, 12f, 3.5f); close()
+                moveTo(9f, 9f); lineTo(15f, 15f)
+                moveTo(15f, 9f); lineTo(9f, 15f)
+            }
+        }
+    }
 }

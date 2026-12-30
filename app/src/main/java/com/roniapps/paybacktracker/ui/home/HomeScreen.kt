@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,8 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +58,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +76,8 @@ import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 
 /**
- * Modern Ledger screen (Card Grid / Compact Table toggle with live search, filters & column sorting).
+ * Modern Ledger screen (Card Grid / Virtualized Table toggle with live search, filters, Undo snackbar,
+ * Ctrl+F search focus, and selected entry highlight for tablet split view).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,18 +86,35 @@ fun HomeScreen(
     onAddEntryClick: () -> Unit,
     onPasteSmsClick: () -> Unit,
     onEntryClick: (TrackerEntry) -> Unit,
+    selectedEntryId: Long? = null,
+    focusSearchSignal: Int = 0,
+    capContentWidth: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val searchFocusRequester = remember { FocusRequester() }
 
     var showTypeMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showCategoryMenu by remember { mutableStateOf(false) }
 
+    LaunchedEffect(focusSearchSignal) {
+        if (focusSearchSignal > 0) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        viewModel.events.collect { message ->
-            snackbarHostState.showSnackbar(message)
+        viewModel.events.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.undoLabel,
+                duration = if (event.undoLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onUndo?.invoke()
+            }
         }
     }
 
@@ -176,202 +199,214 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Modern pill search bar (no harsh 1990s outline)
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::onSearchQueryChanged,
-                placeholder = {
-                    Text(
-                        text = "Search merchant, ID, PNR, account...",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear search",
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                ),
-                textStyle = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-            )
-
-            // Horizontal Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = if (capContentWidth && state.viewMode == ViewMode.CARD) {
+                    Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1040.dp)
+                } else {
+                    Modifier.fillMaxSize()
+                }
             ) {
-                Box {
-                    FilterChip(
-                        selected = state.filters.selectedType != null,
-                        onClick = { showTypeMenu = true },
-                        label = { Text(state.filters.selectedType?.label ?: "Type") },
-                        trailingIcon = {
-                            Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        },
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    DropdownMenu(expanded = showTypeMenu, onDismissRequest = { showTypeMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("All Types") },
-                            onClick = {
-                                viewModel.onTypeFilterSelected(state.filters.selectedType)
-                                showTypeMenu = false
-                            }
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchQueryChanged,
+                    placeholder = {
+                        Text(
+                            text = "Search merchant, ID, PNR, account...",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        visibleTypes.forEach { t ->
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    ),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester)
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        FilterChip(
+                            selected = state.filters.selectedType != null,
+                            onClick = { showTypeMenu = true },
+                            label = { Text(state.filters.selectedType?.label ?: "Type") },
+                            trailingIcon = {
+                                Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        DropdownMenu(expanded = showTypeMenu, onDismissRequest = { showTypeMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text(t.label) },
+                                text = { Text("All Types") },
                                 onClick = {
-                                    viewModel.onTypeFilterSelected(t)
+                                    viewModel.onTypeFilterSelected(state.filters.selectedType)
                                     showTypeMenu = false
                                 }
                             )
+                            visibleTypes.forEach { t ->
+                                DropdownMenuItem(
+                                    text = { Text(t.label) },
+                                    onClick = {
+                                        viewModel.onTypeFilterSelected(t)
+                                        showTypeMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                Box {
-                    FilterChip(
-                        selected = state.filters.selectedStatus != null,
-                        onClick = { showStatusMenu = true },
-                        label = { Text(state.filters.selectedStatus?.label ?: "Status") },
-                        trailingIcon = {
-                            Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        },
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("All Statuses") },
-                            onClick = {
-                                viewModel.onStatusFilterSelected(state.filters.selectedStatus)
-                                showStatusMenu = false
-                            }
+                    Box {
+                        FilterChip(
+                            selected = state.filters.selectedStatus != null,
+                            onClick = { showStatusMenu = true },
+                            label = { Text(state.filters.selectedStatus?.label ?: "Status") },
+                            trailingIcon = {
+                                Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            shape = RoundedCornerShape(999.dp)
                         )
-                        EntryStatus.entries.forEach { st ->
+                        DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text(st.label) },
+                                text = { Text("All Statuses") },
                                 onClick = {
-                                    viewModel.onStatusFilterSelected(st)
+                                    viewModel.onStatusFilterSelected(state.filters.selectedStatus)
                                     showStatusMenu = false
                                 }
                             )
+                            EntryStatus.entries.forEach { st ->
+                                DropdownMenuItem(
+                                    text = { Text(st.label) },
+                                    onClick = {
+                                        viewModel.onStatusFilterSelected(st)
+                                        showStatusMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                Box {
-                    FilterChip(
-                        selected = state.filters.selectedCategory != null,
-                        onClick = { showCategoryMenu = true },
-                        label = { Text(state.filters.selectedCategory ?: "Category") },
-                        trailingIcon = {
-                            Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        },
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("All Categories") },
-                            onClick = {
-                                viewModel.onCategoryFilterSelected(state.filters.selectedCategory)
-                                showCategoryMenu = false
-                            }
+                    Box {
+                        FilterChip(
+                            selected = state.filters.selectedCategory != null,
+                            onClick = { showCategoryMenu = true },
+                            label = { Text(state.filters.selectedCategory ?: "Category") },
+                            trailingIcon = {
+                                Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            shape = RoundedCornerShape(999.dp)
                         )
-                        state.categories.forEach { cat ->
+                        DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text(cat.name) },
+                                text = { Text("All Categories") },
                                 onClick = {
-                                    viewModel.onCategoryFilterSelected(cat.name)
+                                    viewModel.onCategoryFilterSelected(state.filters.selectedCategory)
                                     showCategoryMenu = false
                                 }
                             )
+                            state.categories.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(cat.name) },
+                                    onClick = {
+                                        viewModel.onCategoryFilterSelected(cat.name)
+                                        showCategoryMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.filters.hasActiveFilter || state.searchQuery.isNotEmpty()) {
+                        TextButton(
+                            onClick = viewModel::clearFilters,
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text("Reset", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
 
-                if (state.filters.hasActiveFilter || state.searchQuery.isNotEmpty()) {
-                    TextButton(
-                        onClick = viewModel::clearFilters,
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        Text("Reset", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-
-            if (!state.isLoading && state.entries.isEmpty()) {
-                EmptyLedgerState(
-                    hasFilters = state.filters.hasActiveFilter || state.searchQuery.isNotEmpty(),
-                    onResetFilters = viewModel::clearFilters,
-                    onAddClick = onAddEntryClick
-                )
-            } else {
-                AnimatedContent(
-                    targetState = state.viewMode,
-                    transitionSpec = {
-                        (fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
-                            scaleIn(initialScale = 0.985f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized))) togetherWith
-                            (fadeOut(tween(150, easing = EaseOutEmphasized)) +
-                                scaleOut(targetScale = 0.985f, animationSpec = tween(150, easing = EaseOutEmphasized)))
-                    },
-                    label = "view_mode_toggle",
-                    modifier = Modifier.weight(1f)
-                ) { mode ->
-                    when (mode) {
-                        ViewMode.TABLE -> CompactTableView(
-                            entries = state.entries,
-                            todayStartEpochMs = state.todayStartEpochMs,
-                            settings = state.settings,
-                            sortColumn = state.filters.sortColumn,
-                            sortDirection = state.filters.sortDirection,
-                            onSortClick = viewModel::onSortColumnClicked,
-                            onRowClick = onEntryClick
-                        )
-                        ViewMode.CARD -> MinimalCardView(
-                            entries = state.entries,
-                            todayStartEpochMs = state.todayStartEpochMs,
-                            settings = state.settings,
-                            onCardClick = onEntryClick,
-                            onQuickMarkReceived = { viewModel.markReceived(it) }
-                        )
+                if (!state.isLoading && state.entries.isEmpty()) {
+                    EmptyLedgerState(
+                        hasFilters = state.filters.hasActiveFilter || state.searchQuery.isNotEmpty(),
+                        onResetFilters = viewModel::clearFilters,
+                        onAddClick = onAddEntryClick
+                    )
+                } else {
+                    AnimatedContent(
+                        targetState = state.viewMode,
+                        transitionSpec = {
+                            (fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized))) togetherWith
+                                (fadeOut(tween(150, easing = EaseOutEmphasized)) +
+                                    scaleOut(targetScale = 0.985f, animationSpec = tween(150, easing = EaseOutEmphasized)))
+                        },
+                        label = "view_mode_toggle",
+                        modifier = Modifier.weight(1f)
+                    ) { mode ->
+                        when (mode) {
+                            ViewMode.TABLE -> CompactTableView(
+                                entries = state.entries,
+                                todayStartEpochMs = state.todayStartEpochMs,
+                                settings = state.settings,
+                                sortColumn = state.filters.sortColumn,
+                                sortDirection = state.filters.sortDirection,
+                                onSortClick = viewModel::onSortColumnClicked,
+                                onRowClick = onEntryClick,
+                                selectedEntryId = selectedEntryId
+                            )
+                            ViewMode.CARD -> MinimalCardView(
+                                entries = state.entries,
+                                todayStartEpochMs = state.todayStartEpochMs,
+                                settings = state.settings,
+                                onCardClick = onEntryClick,
+                                onQuickMarkReceived = { viewModel.markReceived(it) },
+                                selectedEntryId = selectedEntryId
+                            )
+                        }
                     }
                 }
             }
@@ -385,38 +420,33 @@ private fun EmptyLedgerState(
     onResetFilters: () -> Unit,
     onAddClick: () -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(32.dp),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = if (hasFilters) "No matching entries" else "Your ledger is empty",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (hasFilters) {
-                    "Try clearing your search or filters."
-                } else {
-                    "Tap + to add an entry, paste an SMS, or share any message to PayBack Tracker."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            if (hasFilters) {
-                TextButton(onClick = onResetFilters) {
-                    Text("Clear Filters")
-                }
+        Text(
+            text = if (hasFilters) "No matching entries" else "No entries yet",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (hasFilters) {
+                "Try clearing your search or active filter chips."
             } else {
-                TextButton(onClick = onAddClick) {
-                    Text("+ Add First Entry")
-                }
-            }
+                "Tap + to log a cashback, refund, voucher, or lent amount."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        if (hasFilters) {
+            TextButton(onClick = onResetFilters) { Text("Reset Filters") }
+        } else {
+            TextButton(onClick = onAddClick) { Text("Add First Entry") }
         }
     }
 }

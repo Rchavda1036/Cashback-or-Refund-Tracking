@@ -8,6 +8,12 @@ import java.time.Month
 import java.time.ZoneId
 import java.util.Locale
 
+enum class ParseConfidence(val label: String) {
+    HIGH("High"),
+    MEDIUM("Medium"),
+    LOW("Low")
+}
+
 data class ParsedMessageResult(
     val type: EntryType? = null,
     val platformOrPerson: String? = null,
@@ -23,6 +29,26 @@ data class ParsedMessageResult(
     val hasAnyField: Boolean
         get() = platformOrPerson != null || amount != null || referenceId != null ||
             supportId != null || accountEndingLast4 != null || dateEpochMs != null
+
+    val confidence: ParseConfidence
+        get() {
+            val fieldCount = listOfNotNull(
+                platformOrPerson,
+                amount,
+                referenceId,
+                supportId,
+                accountEndingLast4,
+                dateEpochMs,
+                suggestedStatus
+            ).size
+            val hasIdentifier = referenceId != null || supportId != null
+            return when {
+                (hasIdentifier && amount != null) || fieldCount >= 4 -> ParseConfidence.HIGH
+                (amount != null && (platformOrPerson != null || accountEndingLast4 != null || suggestedStatus != null)) ||
+                    fieldCount >= 2 -> ParseConfidence.MEDIUM
+                else -> ParseConfidence.LOW
+            }
+        }
 
     fun summaryLabels(): List<String> = buildList {
         if (platformOrPerson != null) add(platformOrPerson)
