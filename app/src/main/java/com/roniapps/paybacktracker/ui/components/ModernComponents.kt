@@ -164,14 +164,17 @@ fun RecoveryDonutChart(
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val total = remember(items) { items.sumOf { it.totalAmount } }
 
-    val progress by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = 420, easing = EaseOutEmphasized),
-        label = "donut_sweep"
-    )
+    val progressAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        progressAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 480, easing = EaseOutEmphasized)
+        )
+    }
+    val progress = progressAnim.value
     val animatedPercent by animateFloatAsState(
         targetValue = (recoveryRate * 100f).coerceIn(0f, 100f),
-        animationSpec = tween(durationMillis = 380, easing = EaseOutEmphasized),
+        animationSpec = tween(durationMillis = 420, easing = EaseOutEmphasized),
         label = "donut_pct"
     )
 

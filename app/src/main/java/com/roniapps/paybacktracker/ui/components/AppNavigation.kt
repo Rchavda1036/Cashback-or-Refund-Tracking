@@ -1,5 +1,6 @@
 package com.roniapps.paybacktracker.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,9 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,14 +65,68 @@ fun PayBackAppShell(
 ) {
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-    var destination by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD) }
 
-    // Lifted shared bottom sheets so Dashboard & Ledger open smoothly with zero duplicate state
+    // Explicit saveable navigation back stack so pressing Back never exits prematurely
+    var destination by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD) }
+    var backStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
     var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
     var initialParseOutcome by remember { mutableStateOf<SmartParseOutcome?>(null) }
     var autoPasteOnOpen by remember { mutableStateOf(false) }
     var showAddEditSheet by remember { mutableStateOf(false) }
     var selectedEntryForActions by remember { mutableStateOf<TrackerEntry?>(null) }
+
+    val navigateTo: (AppDestination) -> Unit = { target ->
+        if (target != destination) {
+            if (target == AppDestination.DASHBOARD) {
+                backStack = emptyList()
+                destination = AppDestination.DASHBOARD
+            } else {
+                val updatedStack = if (backStack.lastOrNull() == destination.name) {
+                    backStack
+                } else {
+                    (backStack + destination.name).takeLast(12)
+                }
+                backStack = updatedStack
+                destination = target
+            }
+        }
+    }
+
+    val popBack: () -> Unit = {
+        val stack = backStack.toMutableList()
+        var popped: AppDestination? = null
+        while (stack.isNotEmpty()) {
+            val candidate = runCatching { AppDestination.valueOf(stack.removeAt(stack.lastIndex)) }.getOrNull()
+            if (candidate != null && (candidate != AppDestination.ACCOUNTS || settings.showFinancialAccounts)) {
+                popped = candidate
+                break
+            }
+        }
+        backStack = stack
+        destination = popped ?: AppDestination.DASHBOARD
+    }
+
+    // Intercept system Back when not on root Dashboard (or while a modal sheet is open)
+    val shouldHandleBack = showAddEditSheet ||
+        selectedEntryForActions != null ||
+        destination != AppDestination.DASHBOARD ||
+        backStack.isNotEmpty()
+
+    BackHandler(enabled = shouldHandleBack) {
+        when {
+            showAddEditSheet -> {
+                showAddEditSheet = false
+                editingEntry = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
+            }
+            selectedEntryForActions != null -> {
+                selectedEntryForActions = null
+            }
+            else -> popBack()
+        }
+    }
 
     // Handle ACTION_SEND shared SMS/email/WhatsApp text offline from any screen
     LaunchedEffect(pendingSharedText) {
@@ -82,8 +137,15 @@ fun PayBackAppShell(
             initialParseOutcome = outcome
             autoPasteOnOpen = false
             showAddEditSheet = true
-            destination = AppDestination.DASHBOARD
             onSharedTextConsumed()
+        }
+    }
+
+    // Bounce cleanly if Financial Accounts module is turned off while viewing it
+    LaunchedEffect(settings.showFinancialAccounts, destination) {
+        if (destination == AppDestination.ACCOUNTS && !settings.showFinancialAccounts) {
+            backStack = backStack.filterNot { it == AppDestination.ACCOUNTS.name }
+            destination = AppDestination.DASHBOARD
         }
     }
 
@@ -127,7 +189,7 @@ fun PayBackAppShell(
                     onEntryClick = { selectedEntryForActions = it },
                     onNavigateToLedger = { type, status ->
                         homeViewModel.applyFilterPreset(type = type, status = status)
-                        destination = AppDestination.LEDGER
+                        navigateTo(AppDestination.LEDGER)
                     }
                 )
                 AppDestination.LEDGER -> HomeScreen(
@@ -139,10 +201,10 @@ fun PayBackAppShell(
                 AppDestination.ACCOUNTS -> AccountsScreen(viewModel = accountsViewModel)
                 AppDestination.SETTINGS -> SettingsScreen(
                     viewModel = settingsViewModel,
-                    onOpenPrivacyScreen = { destination = AppDestination.PRIVACY }
+                    onOpenPrivacyScreen = { navigateTo(AppDestination.PRIVACY) }
                 )
                 AppDestination.PRIVACY -> PrivacyScreen(
-                    onBack = { destination = AppDestination.SETTINGS }
+                    onBack = popBack
                 )
             }
         }
@@ -170,7 +232,7 @@ fun PayBackAppShell(
                         navItems.forEach { (dest, label, icon) ->
                             NavigationRailItem(
                                 selected = effectiveDestination == dest,
-                                onClick = { destination = dest },
+                                onClick = { navigateTo(dest) },
                                 icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
                                 label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -199,7 +261,7 @@ fun PayBackAppShell(
                         navItems.forEach { (dest, label, icon) ->
                             NavigationBarItem(
                                 selected = effectiveDestination == dest,
-                                onClick = { destination = dest },
+                                onClick = { navigateTo(dest) },
                                 icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
                                 label = { Text(label) },
                                 colors = NavigationBarItemDefaults.colors(

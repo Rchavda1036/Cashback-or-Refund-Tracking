@@ -771,7 +771,12 @@ fun AddEditEntrySheet(
                                     diff > 0 -> "Variance: Short by ${Formatters.formatAmount(diff, settings.currencySymbol)}"
                                     else -> "Variance: Over by ${Formatters.formatAmount(abs(diff), settings.currencySymbol)}"
                                 }
-                                Text(message, style = TabularNumberStyle)
+                                val tip = if (actualNumeric >= expectedNumeric && status.isOpen) {
+                                    "\nTip: Switch Status to Received to count this as received."
+                                } else {
+                                    ""
+                                }
+                                Text(message + tip, style = TabularNumberStyle)
                             }
                         },
                         textStyle = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle),

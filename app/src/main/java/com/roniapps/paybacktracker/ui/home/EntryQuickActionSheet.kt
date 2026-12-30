@@ -88,7 +88,15 @@ fun EntryQuickActionSheet(
             val bytes = onReadAttachmentBytes(path)
             if (bytes != null) {
                 decryptedBitmap = withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    var sample = 1
+                    while (maxDim / sample > 1280) {
+                        sample *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
                 }
             }
         }
@@ -216,6 +224,13 @@ fun EntryQuickActionSheet(
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 runCatching { context.startActivity(intent) }
+                                    .onFailure {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No app found to open this attachment.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()

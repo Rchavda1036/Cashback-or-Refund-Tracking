@@ -99,7 +99,10 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            PayBackTheme(themeMode = settings.themeMode) {
+            PayBackTheme(
+                themeMode = settings.themeMode,
+                accentColor = settings.accentColor
+            ) {
                 when {
                     !isInitialized -> {
                         Box(

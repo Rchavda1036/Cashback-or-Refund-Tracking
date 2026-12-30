@@ -1,46 +1,177 @@
 package com.roniapps.paybacktracker.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.roniapps.paybacktracker.domain.model.AccentColor
 
-// Light Mode — crisp airy slate-white canvas with refined deep-teal fintech personality
+// Light Mode neutrals — crisp airy slate-white canvas
 val LightBackground = Color(0xFFF2F5F7)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceElevated = Color(0xFFFFFFFF)
 val LightSurfaceVariant = Color(0xFFE7EEF0)
 val LightOutline = Color(0xFFE0E8EB)
 val LightOutlineStrong = Color(0xFFC5D3D8)
-val LightPrimary = Color(0xFF0D9488)        // Signature rich teal
-val LightOnPrimary = Color(0xFFFFFFFF)
 val LightOnSurface = Color(0xFF0B1F24)
 val LightOnSurfaceVariant = Color(0xFF51666C)
-val LightMutedText = Color(0xFF768B91)
 val LightDanger = Color(0xFFDC2626)
 
-// Dark Mode — rich obsidian-slate with luminous mint-teal accents (CRED / Revolut / Mercury feel)
+// Dark Mode neutrals — rich obsidian-slate
 val DarkBackground = Color(0xFF090F12)
 val DarkSurface = Color(0xFF111A1F)
-val DarkSurfaceElevated = Color(0xFF172228)
 val DarkSurfaceVariant = Color(0xFF1A2830)
 val DarkOutline = Color(0xFF22333C)
 val DarkOutlineStrong = Color(0xFF304752)
-val DarkPrimary = Color(0xFF2DD4BF)         // Luminous mint-teal
-val DarkOnPrimary = Color(0xFF05201D)
 val DarkOnSurface = Color(0xFFEEF4F6)
 val DarkOnSurfaceVariant = Color(0xFF90A7AE)
-val DarkMutedText = Color(0xFF6A828A)
 val DarkDanger = Color(0xFFF87171)
 
-// Hero Dashboard Card — rich deep slate-teal gradient matching app icon
-object HeroPalette {
-    val gradientStart = Color(0xFF0F444E)
-    val gradientMid = Color(0xFF0C2E35)
-    val gradientEnd = Color(0xFF071B20)
-    val glowMint = Color(0xFF2DD4BF)
-    val glowSky = Color(0xFF38BDF8)
-    val onHero = Color(0xFFF5FAFA)
-    val onHeroMuted = Color(0xFF9DC2C8)
-    val divider = Color(0x28FFFFFF)
-    val chipBg = Color(0x1EFFFFFF)
+data class HeroThemeColors(
+    val gradientStart: Color,
+    val gradientMid: Color,
+    val gradientEnd: Color,
+    val glowPrimary: Color,
+    val glowSecondary: Color,
+    val onHero: Color = Color(0xFFF5FAFA),
+    val onHeroMuted: Color = Color(0xFFB3C7CC),
+    val divider: Color = Color(0x28FFFFFF),
+    val chipBg: Color = Color(0x1EFFFFFF)
+)
+
+data class AccentThemeSpec(
+    val accent: AccentColor,
+    val swatch: Color,
+    val primaryLight: Color,
+    val onPrimaryLight: Color,
+    val primaryDark: Color,
+    val onPrimaryDark: Color,
+    val hero: HeroThemeColors
+)
+
+object AccentPalettes {
+    val all: List<AccentThemeSpec> = listOf(
+        AccentThemeSpec(
+            accent = AccentColor.TEAL,
+            swatch = Color(0xFF0D9488),
+            primaryLight = Color(0xFF0D9488),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFF2DD4BF),
+            onPrimaryDark = Color(0xFF05201D),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF0F444E),
+                gradientMid = Color(0xFF0C2E35),
+                gradientEnd = Color(0xFF071B20),
+                glowPrimary = Color(0xFF2DD4BF),
+                glowSecondary = Color(0xFF38BDF8)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.INDIGO,
+            swatch = Color(0xFF4F46E5),
+            primaryLight = Color(0xFF4F46E5),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFF818CF8),
+            onPrimaryDark = Color(0xFF13113A),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF252263),
+                gradientMid = Color(0xFF181744),
+                gradientEnd = Color(0xFF0D0D26),
+                glowPrimary = Color(0xFF818CF8),
+                glowSecondary = Color(0xFF38BDF8)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.OCEAN,
+            swatch = Color(0xFF0284C7),
+            primaryLight = Color(0xFF0284C7),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFF38BDF8),
+            onPrimaryDark = Color(0xFF041D2E),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF0C3D5C),
+                gradientMid = Color(0xFF0A283E),
+                gradientEnd = Color(0xFF061826),
+                glowPrimary = Color(0xFF38BDF8),
+                glowSecondary = Color(0xFF2DD4BF)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.EMERALD,
+            swatch = Color(0xFF059669),
+            primaryLight = Color(0xFF059669),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFF34D399),
+            onPrimaryDark = Color(0xFF052318),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF0C4636),
+                gradientMid = Color(0xFF093026),
+                gradientEnd = Color(0xFF051C16),
+                glowPrimary = Color(0xFF34D399),
+                glowSecondary = Color(0xFF2DD4BF)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.VIOLET,
+            swatch = Color(0xFF7C3AED),
+            primaryLight = Color(0xFF7C3AED),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFFA78BFA),
+            onPrimaryDark = Color(0xFF1F0E42),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF361E63),
+                gradientMid = Color(0xFF231342),
+                gradientEnd = Color(0xFF130A26),
+                glowPrimary = Color(0xFFA78BFA),
+                glowSecondary = Color(0xFFF472B6)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.AMBER,
+            swatch = Color(0xFFD97706),
+            primaryLight = Color(0xFFC26A06),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFFFBBF24),
+            onPrimaryDark = Color(0xFF291A02),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF4A3110),
+                gradientMid = Color(0xFF31200B),
+                gradientEnd = Color(0xFF1B1206),
+                glowPrimary = Color(0xFFFBBF24),
+                glowSecondary = Color(0xFFFB923C)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.ROSE,
+            swatch = Color(0xFFE11D48),
+            primaryLight = Color(0xFFE11D48),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFFFB7185),
+            onPrimaryDark = Color(0xFF330612),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF52182A),
+                gradientMid = Color(0xFF36101D),
+                gradientEnd = Color(0xFF1E0810),
+                glowPrimary = Color(0xFFFB7185),
+                glowSecondary = Color(0xFFFBBF24)
+            )
+        ),
+        AccentThemeSpec(
+            accent = AccentColor.MONO,
+            swatch = Color(0xFF334155),
+            primaryLight = Color(0xFF1E293B),
+            onPrimaryLight = Color(0xFFFFFFFF),
+            primaryDark = Color(0xFFE2E8F0),
+            onPrimaryDark = Color(0xFF0F172A),
+            hero = HeroThemeColors(
+                gradientStart = Color(0xFF27313D),
+                gradientMid = Color(0xFF1A212A),
+                gradientEnd = Color(0xFF0E1217),
+                glowPrimary = Color(0xFF94A3B8),
+                glowSecondary = Color(0xFF64748B)
+            )
+        )
+    )
+
+    fun forAccent(accent: AccentColor): AccentThemeSpec {
+        return all.firstOrNull { it.accent == accent } ?: all.first()
+    }
 }
 
 // Entry type semantic accents (low-glare modern editorial tones)

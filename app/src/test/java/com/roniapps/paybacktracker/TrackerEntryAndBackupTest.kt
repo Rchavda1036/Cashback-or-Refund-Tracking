@@ -107,4 +107,18 @@ class TrackerEntryAndBackupTest {
         assertEquals(h1, h2)
         assertNotEquals(h1, h3)
     }
+
+    @Test
+    fun `AppSettings defaults accentColor to TEAL for legacy JSON and round-trips custom accent`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val legacy = json.decodeFromString<com.roniapps.paybacktracker.domain.model.AppSettings>(
+            """{"currencyCode":"INR","currencySymbol":"₹"}"""
+        )
+        assertEquals(com.roniapps.paybacktracker.domain.model.AccentColor.TEAL, legacy.accentColor)
+
+        val updated = legacy.copy(accentColor = com.roniapps.paybacktracker.domain.model.AccentColor.VIOLET)
+        val encoded = json.encodeToString(com.roniapps.paybacktracker.domain.model.AppSettings.serializer(), updated)
+        val decoded = json.decodeFromString<com.roniapps.paybacktracker.domain.model.AppSettings>(encoded)
+        assertEquals(com.roniapps.paybacktracker.domain.model.AccentColor.VIOLET, decoded.accentColor)
+    }
 }

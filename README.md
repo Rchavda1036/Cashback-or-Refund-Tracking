@@ -1,6 +1,6 @@
 # PayBack Tracker
 
-**Download Latest APK:** [Download PayBackTracker-v1.2.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.2.0/PayBackTracker-v1.2.0.apk)
+**Download Latest APK:** [Download PayBackTracker-v1.3.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.3.0/PayBackTracker-v1.3.0.apk)
 
 A lightweight, 100% offline-first Android utility app for tracking cashback, refunds, reward vouchers, and personal money lent — built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Clean Architecture + MVVM**.
 
@@ -19,7 +19,7 @@ A lightweight, 100% offline-first Android utility app for tracking cashback, ref
   - **SQLCipher (AES-256)** encrypted Room database, initialized strictly off the main UI thread.
   - **AndroidKeyStore Envelope Encryption:** Non-exportable AES-256-GCM master key (StrongBox-preferred with TEE fallback) wrapping the SQLCipher passphrase and a fast in-memory AES-256-GCM field/file DEK.
   - **Field-Level Encryption:** `receiveInAccount`, `cardLast4`, preferences, and receipt/PDF attachments are encrypted with AES-256-GCM (only nickname + last 4 digits stored — never full card numbers, CVVs, or PINs).
-- **Smooth 60/120fps & Tablet/Foldable Ready:** GPU-composited animations (200ms ease-out), virtualized `LazyColumn`/`LazyVerticalGrid` layouts for 10,000+ entries, cached day-start status checks, responsive `NavigationRail` on wide screens (`>= 600dp`), full landscape support, and zero `screenOrientation` locks.
+- **8 Accent Color Themes & 120fps Polish:** Light / Dark / System modes plus 8 animated accent palettes (`Teal`, `Indigo`, `Ocean`, `Emerald`, `Violet`, `Amber`, `Rose`, `Mono`), GPU-composited animations, saveable navigation back stack with Android 13+ predictive back support, virtualized `LazyColumn`/`LazyVerticalGrid` layouts for 10,000+ entries, cached day-start status checks, responsive `NavigationRail` on wide screens (`>= 600dp`), full landscape support, and zero `screenOrientation` locks.
 - **Encrypted Backups & CSV Export:** Password-protected `.enc` JSON backups (PBKDF2WithHmacSHA256, 150k iterations + AES-256-GCM, carrying `Created by Roniapps` metadata) and RFC-4180 CSV export with warning dialog and formula-injection neutralization.
 - **Modern Adaptive Icon:** Deep slate-teal geometric wallet/card icon with rupee mark and circular return arrow, including PNG fallbacks (`mdpi`–`xxxhdpi`) and an Android 13+ monochrome themed icon.
 - **Privacy Compliance (GDPR / India DPDP Act / CCPA):** Android Auto Backup & device-transfer exclusions, optional `BiometricPrompt` App Lock, Privacy & Legal notice, and one-tap **Delete All Local Data & Reset Encryption Keys**.

@@ -43,6 +43,18 @@ enum class ThemeMode(val label: String) {
     DARK("Dark")
 }
 
+@Serializable
+enum class AccentColor(val label: String) {
+    TEAL("Teal"),
+    INDIGO("Indigo"),
+    OCEAN("Ocean"),
+    EMERALD("Emerald"),
+    VIOLET("Violet"),
+    AMBER("Amber"),
+    ROSE("Rose"),
+    MONO("Graphite")
+}
+
 enum class SortColumn(val label: String) {
     PLATFORM("Platform / Person"),
     ID("ID"),

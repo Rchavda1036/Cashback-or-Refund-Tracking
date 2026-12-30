@@ -14,7 +14,7 @@ object Formatters {
 
     fun formatAmount(amount: Double, currencySymbol: String): String {
         val formatter = if (currencySymbol == "₹") {
-            NumberFormat.getNumberInstance(Locale("en", "IN"))
+            NumberFormat.getNumberInstance(Locale.Builder().setLanguage("en").setRegion("IN").build())
         } else {
             NumberFormat.getNumberInstance(Locale.getDefault())
         }

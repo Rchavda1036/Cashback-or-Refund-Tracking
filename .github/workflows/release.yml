@@ -97,12 +97,11 @@ jobs:
           body: |
             Signed universal Android APK (**armeabi-v7a**, **arm64-v8a**, **x86_64**, Android 7.0+ / minSdk 24).
 
-            - **Fixed Dashboard calculations:** Open entries (e.g., ₹24 Pending) always count accurately even if a stray received amount was entered or status toggled, plus all-time received tracking
-            - **Rebuilt Modern Fintech Dashboard:** Deep slate-teal hero balance card, animated recovery progress bar, 2×2 interactive bento tiles, pure-Canvas category donut chart, merchant monogram avatars, Needs Attention, and Recent Activity
-            - **Dedicated Ledger Tab:** Table/Card grid toggle with rounded pill search, filters, and column sorting
-            - **True 120fps Fluidity:** Requests highest supported display refresh rate (120Hz where available) with GPU-composited animations and spring press feedback
+            - **Fixed Back Navigation & Predictive Back:** Added a proper saveable navigation back stack and `BackHandler` (plus `enableOnBackInvokedCallback`) so pressing Back closes sheets, returns from Privacy → Settings, pops tabs back to Dashboard, and only exits on the root Dashboard
+            - **8 Curated Accent Color Themes:** Pick Teal, Indigo, Ocean, Emerald, Violet, Amber, Rose, or Monochrome in Settings with smooth 220ms animated transitions across the hero card, buttons, switches, nav indicators, and progress bar
+            - **Due-Diligence Polish:** Fixed donut chart initial sweep animation, added OOM-safe downsampling for large proof images, Toast feedback when no PDF viewer is installed, snackbar feedback if App Lock is toggled without a device screen lock, Activity-leak-free backup/CSV resolvers, and a status tip when full received amount is entered on an open entry
             - Zero SMS, Contacts, Accessibility, Notification Listener, or Internet permissions
-            - Consistent v2 + v3 release signing for clean in-place updates over v1.1.0
+            - Consistent v2 + v3 release signing for clean in-place updates over v1.2.0
           overwrite_files: true
           fail_on_unmatched_files: true
           make_latest: true

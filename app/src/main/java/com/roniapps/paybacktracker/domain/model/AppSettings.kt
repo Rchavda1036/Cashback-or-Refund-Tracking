@@ -11,6 +11,7 @@ data class AppSettings(
     val showAttachments: Boolean = true,
     val showExpiryDate: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val accentColor: AccentColor = AccentColor.TEAL,
     val currencySymbol: String = "₹",
     val currencyCode: String = "INR",
     val appLockEnabled: Boolean = false,

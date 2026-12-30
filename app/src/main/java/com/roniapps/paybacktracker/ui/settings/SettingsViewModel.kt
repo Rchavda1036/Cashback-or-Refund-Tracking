@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.roniapps.paybacktracker.BuildConfig
+import com.roniapps.paybacktracker.domain.model.AccentColor
 import com.roniapps.paybacktracker.domain.model.AppSettings
 import com.roniapps.paybacktracker.domain.model.CurrencyOption
 import com.roniapps.paybacktracker.domain.model.ThemeMode
@@ -41,18 +42,25 @@ class SettingsViewModel(
         }
     }
 
+    fun emitMessage(message: String) {
+        viewModelScope.launch { _events.emit(message) }
+    }
+
     fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
+
+    fun setAccentColor(accent: AccentColor) = updateSettings { it.copy(accentColor = accent) }
 
     fun setCurrency(option: CurrencyOption) = updateSettings {
         it.copy(currencyCode = option.code, currencySymbol = option.symbol)
     }
 
     fun exportEncryptedBackup(context: Context, uri: Uri, password: CharArray) {
+        val appResolver = context.applicationContext.contentResolver
         viewModelScope.launch {
             runCatching {
                 val bytes = backupRepository.exportEncryptedBackup(password, BuildConfig.VERSION_NAME)
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    appResolver.openOutputStream(uri)?.use { out ->
                         out.write(bytes)
                     } ?: error("Could not open destination file.")
                 }
@@ -65,10 +73,11 @@ class SettingsViewModel(
     }
 
     fun importEncryptedBackup(context: Context, uri: Uri, password: CharArray) {
+        val appResolver = context.applicationContext.contentResolver
         viewModelScope.launch {
             runCatching {
                 val bytes = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
+                    appResolver.openInputStream(uri)?.use { input ->
                         input.readBytes()
                     } ?: error("Could not read selected file.")
                 }
@@ -88,11 +97,12 @@ class SettingsViewModel(
     }
 
     fun exportPlainCsv(context: Context, uri: Uri) {
+        val appResolver = context.applicationContext.contentResolver
         viewModelScope.launch {
             runCatching {
                 val csv = backupRepository.exportPlainCsv()
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    appResolver.openOutputStream(uri)?.use { out ->
                         out.write(csv.toByteArray(Charsets.UTF_8))
                     } ?: error("Could not open CSV destination.")
                 }

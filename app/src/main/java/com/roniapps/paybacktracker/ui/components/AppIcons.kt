@@ -276,4 +276,12 @@ object AppIcons {
             }
         }
     }
+
+    val Check: ImageVector by lazy {
+        strokeIcon("Check") {
+            path(stroke = stroke, strokeLineWidth = 2.4f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7.5f)
+            }
+        }
+    }
 }

@@ -75,7 +75,7 @@ import com.roniapps.paybacktracker.ui.components.StatusPill
 import com.roniapps.paybacktracker.ui.components.pressScale
 import com.roniapps.paybacktracker.ui.components.typeAccentColor
 import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
-import com.roniapps.paybacktracker.ui.theme.HeroPalette
+import com.roniapps.paybacktracker.ui.theme.LocalHeroPalette
 import com.roniapps.paybacktracker.ui.theme.LocalIsDarkTheme
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 
@@ -374,6 +374,7 @@ private fun HeroBalanceCard(
     onLedgerClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hero = LocalHeroPalette.current
     val progress by animateFloatAsState(
         targetValue = summary.recoveryRate.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 420, easing = EaseOutEmphasized),
@@ -386,17 +387,17 @@ private fun HeroBalanceCard(
             .clip(RoundedCornerShape(24.dp))
             .drawWithCache {
                 val bgBrush = Brush.linearGradient(
-                    colors = listOf(HeroPalette.gradientStart, HeroPalette.gradientMid, HeroPalette.gradientEnd),
+                    colors = listOf(hero.gradientStart, hero.gradientMid, hero.gradientEnd),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height)
                 )
                 val glow1 = Brush.radialGradient(
-                    colors = listOf(HeroPalette.glowMint.copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(hero.glowPrimary.copy(alpha = 0.24f), Color.Transparent),
                     center = Offset(size.width * 0.92f, size.height * 0.12f),
                     radius = size.maxDimension * 0.58f
                 )
                 val glow2 = Brush.radialGradient(
-                    colors = listOf(HeroPalette.glowSky.copy(alpha = 0.12f), Color.Transparent),
+                    colors = listOf(hero.glowSecondary.copy(alpha = 0.14f), Color.Transparent),
                     center = Offset(size.width * 0.12f, size.height * 0.95f),
                     radius = size.maxDimension * 0.45f
                 )
@@ -422,32 +423,32 @@ private fun HeroBalanceCard(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(HeroPalette.chipBg),
+                            .background(hero.chipBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = AppIcons.RefreshArrow,
                             contentDescription = null,
-                            tint = HeroPalette.glowMint,
+                            tint = hero.glowPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     Text(
                         text = "TO GET BACK",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = HeroPalette.onHeroMuted
+                        color = hero.onHeroMuted
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = HeroPalette.chipBg,
+                    color = hero.chipBg,
                     modifier = Modifier.clickable(onClick = onLedgerClick)
                 ) {
                     Text(
                         text = "${summary.totalEntryCount} tracked",
                         style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                        color = HeroPalette.onHero,
+                        color = hero.onHero,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -459,7 +460,7 @@ private fun HeroBalanceCard(
                 targetAmount = summary.totalPending,
                 currencySymbol = currency,
                 style = MaterialTheme.typography.displaySmall,
-                color = HeroPalette.onHero
+                color = hero.onHero
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -471,7 +472,7 @@ private fun HeroBalanceCard(
                     else -> "Across ${summary.pendingCount} open entries"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = HeroPalette.onHeroMuted
+                color = hero.onHeroMuted
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -485,12 +486,12 @@ private fun HeroBalanceCard(
                 Text(
                     text = "Recovery progress",
                     style = MaterialTheme.typography.labelSmall,
-                    color = HeroPalette.onHeroMuted
+                    color = hero.onHeroMuted
                 )
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
-                    color = HeroPalette.glowMint
+                    color = hero.glowPrimary
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -499,10 +500,10 @@ private fun HeroBalanceCard(
                     .fillMaxWidth()
                     .height(7.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(HeroPalette.chipBg)
+                    .background(hero.chipBg)
                     .drawWithCache {
                         val barBrush = Brush.horizontalGradient(
-                            colors = listOf(HeroPalette.glowMint, HeroPalette.glowSky)
+                            colors = listOf(hero.glowPrimary, hero.glowSecondary)
                         )
                         onDrawBehind {
                             val w = size.width * progress
@@ -518,7 +519,7 @@ private fun HeroBalanceCard(
             )
 
             Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = HeroPalette.divider, thickness = 1.dp)
+            HorizontalDivider(color = hero.divider, thickness = 1.dp)
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(
@@ -544,17 +545,18 @@ private fun HeroBalanceCard(
 
 @Composable
 private fun HeroStatColumn(label: String, value: String) {
+    val hero = LocalHeroPalette.current
     Column {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = HeroPalette.onHeroMuted
+            color = hero.onHeroMuted
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
-            color = HeroPalette.onHero
+            color = hero.onHero
         )
     }
 }
@@ -568,14 +570,15 @@ private fun BentoMetricGrid(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val primaryAccent = MaterialTheme.colorScheme.primary
     val tiles = listOf(
         BentoTileSpec(
             label = "Pending",
             value = Formatters.formatAmount(summary.totalPending, currency),
             sub = "${summary.pendingCount} open",
             icon = AppIcons.Clock,
-            accent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488),
-            tint = if (isDark) Color(0xFF102A2D) else Color(0xFFE6F6F5),
+            accent = primaryAccent,
+            tint = primaryAccent.copy(alpha = if (isDark) 0.16f else 0.11f),
             status = EntryStatus.PENDING
         ),
         BentoTileSpec(
