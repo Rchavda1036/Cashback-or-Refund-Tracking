@@ -55,12 +55,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.roniapps.paybacktracker.R
 import com.roniapps.paybacktracker.domain.model.EntryStatus
 import com.roniapps.paybacktracker.domain.model.EntryType
 import com.roniapps.paybacktracker.domain.model.TrackerEntry
@@ -71,22 +70,20 @@ import com.roniapps.paybacktracker.ui.theme.ANIM_DURATION_MS
 import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 
+/**
+ * Modern Ledger screen (Card Grid / Compact Table toggle with live search, filters & column sorting).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
-    pendingSharedText: String? = null,
-    onSharedTextConsumed: () -> Unit = {},
+    onAddEntryClick: () -> Unit,
+    onPasteSmsClick: () -> Unit,
+    onEntryClick: (TrackerEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-
-    var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
-    var initialParseOutcome by remember { mutableStateOf<SmartParseOutcome?>(null) }
-    var autoPasteOnOpen by remember { mutableStateOf(false) }
-    var showAddEditSheet by remember { mutableStateOf(false) }
-    var selectedEntryForActions by remember { mutableStateOf<TrackerEntry?>(null) }
 
     var showTypeMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
@@ -95,19 +92,6 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    // Consume ACTION_SEND shared message text offline and open Add Entry sheet pre-filled
-    LaunchedEffect(pendingSharedText) {
-        val text = pendingSharedText?.trim().orEmpty()
-        if (text.isNotEmpty()) {
-            val outcome = viewModel.parseMessageOffline(text)
-            editingEntry = null
-            initialParseOutcome = outcome
-            autoPasteOnOpen = false
-            showAddEditSheet = true
-            onSharedTextConsumed()
         }
     }
 
@@ -122,38 +106,52 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column {
+                        Text(
+                            text = "Ledger",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${state.entries.size} of ${state.totalEntriesCount} entries · ${Formatters.formatAmount(state.summary.totalPending, state.settings.currencySymbol)} due",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 },
                 actions = {
                     TextButton(
-                        onClick = {
-                            editingEntry = null
-                            initialParseOutcome = null
-                            autoPasteOnOpen = true
-                            showAddEditSheet = true
-                        },
+                        onClick = onPasteSmsClick,
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.Paste,
                             contentDescription = "Paste SMS",
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Paste SMS", style = MaterialTheme.typography.labelMedium)
+                        Text("Paste", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    IconButton(onClick = viewModel::toggleViewMode) {
-                        Icon(
-                            imageVector = if (state.viewMode == ViewMode.TABLE) AppIcons.Cards else AppIcons.Table,
-                            contentDescription = if (state.viewMode == ViewMode.TABLE) "Switch to card view" else "Switch to table view",
-                            modifier = Modifier.size(21.dp)
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.padding(end = 10.dp)
+                    ) {
+                        IconButton(
+                            onClick = viewModel::toggleViewMode,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.viewMode == ViewMode.TABLE) AppIcons.Cards else AppIcons.Table,
+                                contentDescription = if (state.viewMode == ViewMode.TABLE) "Switch to card view" else "Switch to table view",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -165,19 +163,14 @@ fun HomeScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = {
-                    editingEntry = null
-                    initialParseOutcome = null
-                    autoPasteOnOpen = false
-                    showAddEditSheet = true
-                },
+                onClick = onAddEntryClick,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 1.dp,
-                    pressedElevation = 2.dp
+                    defaultElevation = 2.dp,
+                    pressedElevation = 4.dp
                 ),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add entry")
             }
@@ -188,40 +181,13 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Minimal summary strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SummaryChip(
-                    label = "Pending (${state.summary.pendingCount})",
-                    value = Formatters.formatAmount(state.summary.totalPending, state.settings.currencySymbol),
-                    modifier = Modifier.weight(1.15f)
-                )
-                SummaryChip(
-                    label = "Overdue",
-                    value = state.summary.overdueCount.toString(),
-                    highlightError = state.summary.overdueCount > 0,
-                    modifier = Modifier.weight(0.75f)
-                )
-                SummaryChip(
-                    label = "Received (Mo)",
-                    value = Formatters.formatAmount(state.summary.totalReceivedThisMonth, state.settings.currencySymbol),
-                    modifier = Modifier.weight(1.15f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Compact Search Bar
+            // Modern pill search bar (no harsh 1990s outline)
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::onSearchQueryChanged,
                 placeholder = {
                     Text(
-                        text = "Search platform, ID, ref, account...",
+                        text = "Search merchant, ID, PNR, account...",
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -247,17 +213,17 @@ fun HomeScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    focusedBorderColor = MaterialTheme.colorScheme.outline
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                 ),
                 textStyle = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
             )
 
             // Horizontal Filter Chips
@@ -276,7 +242,8 @@ fun HomeScreen(
                         label = { Text(state.filters.selectedType?.label ?: "Type") },
                         trailingIcon = {
                             Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        }
+                        },
+                        shape = RoundedCornerShape(999.dp)
                     )
                     DropdownMenu(expanded = showTypeMenu, onDismissRequest = { showTypeMenu = false }) {
                         DropdownMenuItem(
@@ -305,7 +272,8 @@ fun HomeScreen(
                         label = { Text(state.filters.selectedStatus?.label ?: "Status") },
                         trailingIcon = {
                             Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        }
+                        },
+                        shape = RoundedCornerShape(999.dp)
                     )
                     DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
                         DropdownMenuItem(
@@ -334,7 +302,8 @@ fun HomeScreen(
                         label = { Text(state.filters.selectedCategory ?: "Category") },
                         trailingIcon = {
                             Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                        }
+                        },
+                        shape = RoundedCornerShape(999.dp)
                     )
                     DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
                         DropdownMenuItem(
@@ -369,18 +338,12 @@ fun HomeScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
             if (!state.isLoading && state.entries.isEmpty()) {
-                EmptyTrackerState(
+                EmptyLedgerState(
                     hasFilters = state.filters.hasActiveFilter || state.searchQuery.isNotEmpty(),
                     onResetFilters = viewModel::clearFilters,
-                    onAddClick = {
-                        editingEntry = null
-                        initialParseOutcome = null
-                        autoPasteOnOpen = false
-                        showAddEditSheet = true
-                    }
+                    onAddClick = onAddEntryClick
                 )
             } else {
-                // Pure GPU-composited fade+scale transition (180–250ms ease-out)
                 AnimatedContent(
                     targetState = state.viewMode,
                     transitionSpec = {
@@ -400,13 +363,13 @@ fun HomeScreen(
                             sortColumn = state.filters.sortColumn,
                             sortDirection = state.filters.sortDirection,
                             onSortClick = viewModel::onSortColumnClicked,
-                            onRowClick = { selectedEntryForActions = it }
+                            onRowClick = onEntryClick
                         )
                         ViewMode.CARD -> MinimalCardView(
                             entries = state.entries,
                             todayStartEpochMs = state.todayStartEpochMs,
                             settings = state.settings,
-                            onCardClick = { selectedEntryForActions = it },
+                            onCardClick = onEntryClick,
                             onQuickMarkReceived = { viewModel.markReceived(it) }
                         )
                     }
@@ -414,93 +377,10 @@ fun HomeScreen(
             }
         }
     }
-
-    selectedEntryForActions?.let { entry ->
-        EntryQuickActionSheet(
-            entry = entry,
-            settings = state.settings,
-            isImageAttachment = viewModel::isImageAttachment,
-            onReadAttachmentBytes = viewModel::readDecryptedAttachment,
-            onCreateTempPreview = viewModel::createTempPreviewFile,
-            onMarkReceived = { viewModel.markReceived(it) },
-            onEdit = {
-                editingEntry = it
-                initialParseOutcome = null
-                autoPasteOnOpen = false
-                showAddEditSheet = true
-            },
-            onDelete = viewModel::deleteEntry,
-            onDismiss = { selectedEntryForActions = null }
-        )
-    }
-
-    if (showAddEditSheet) {
-        AddEditEntrySheet(
-            initialEntry = editingEntry,
-            initialParseOutcome = initialParseOutcome,
-            autoPasteOnOpen = autoPasteOnOpen,
-            settings = state.settings,
-            platforms = state.platforms,
-            categories = state.categories,
-            accounts = state.accounts,
-            onParseMessage = viewModel::parseMessageOffline,
-            onImportAttachment = viewModel::importAttachment,
-            onDeleteAttachment = viewModel::deleteAttachment,
-            onAddCustomCategory = viewModel::addCustomCategory,
-            onSave = { saved ->
-                viewModel.saveEntry(saved)
-                showAddEditSheet = false
-                editingEntry = null
-                initialParseOutcome = null
-                autoPasteOnOpen = false
-            },
-            onDismiss = {
-                showAddEditSheet = false
-                editingEntry = null
-                initialParseOutcome = null
-                autoPasteOnOpen = false
-            }
-        )
-    }
 }
 
 @Composable
-private fun SummaryChip(
-    label: String,
-    value: String,
-    highlightError: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle).copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = if (highlightError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyTrackerState(
+private fun EmptyLedgerState(
     hasFilters: Boolean,
     onResetFilters: () -> Unit,
     onAddClick: () -> Unit
@@ -513,8 +393,8 @@ private fun EmptyTrackerState(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = if (hasFilters) "No matching entries" else "No entries yet",
-                style = MaterialTheme.typography.titleMedium,
+                text = if (hasFilters) "No matching entries" else "Your ledger is empty",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -522,7 +402,7 @@ private fun EmptyTrackerState(
                 text = if (hasFilters) {
                     "Try clearing your search or filters."
                 } else {
-                    "Tap + to add manually, use Paste SMS, or share any refund message directly to PayBack Tracker."
+                    "Tap + to add an entry, paste an SMS, or share any message to PayBack Tracker."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -1,8 +1,10 @@
 package com.roniapps.paybacktracker.ui.accounts
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roniapps.paybacktracker.domain.model.AccountItem
 import com.roniapps.paybacktracker.domain.model.AccountType
 import com.roniapps.paybacktracker.ui.components.AppIcons
+import com.roniapps.paybacktracker.ui.components.pressScale
 import com.roniapps.paybacktracker.ui.theme.TabularNumberStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -256,11 +259,13 @@ private fun AccountRowCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onEdit),
-        shape = RoundedCornerShape(12.dp),
+            .pressScale(interaction, 0.98f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onEdit),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -275,12 +280,22 @@ private fun AccountRowCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(
-                    imageVector = AppIcons.Wallet,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Wallet,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(

@@ -212,4 +212,68 @@ object AppIcons {
             }
         }
     }
+
+    val Dashboard: ImageVector by lazy {
+        strokeIcon("Dashboard") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 4f); lineTo(11f, 4f); lineTo(11f, 11f); lineTo(4f, 11f); close()
+                moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 9f); lineTo(14f, 9f); close()
+                moveTo(14f, 12f); lineTo(20f, 12f); lineTo(20f, 20f); lineTo(14f, 20f); close()
+                moveTo(4f, 14f); lineTo(11f, 14f); lineTo(11f, 20f); lineTo(4f, 20f); close()
+            }
+        }
+    }
+
+    val Clock: ImageVector by lazy {
+        strokeIcon("Clock") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3.5f)
+                curveTo(16.7f, 3.5f, 20.5f, 7.3f, 20.5f, 12f)
+                curveTo(20.5f, 16.7f, 16.7f, 20.5f, 12f, 20.5f)
+                curveTo(7.3f, 20.5f, 3.5f, 16.7f, 3.5f, 12f)
+                curveTo(3.5f, 7.3f, 7.3f, 3.5f, 12f, 3.5f); close()
+                moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15f, 14f)
+            }
+        }
+    }
+
+    val AlertCircle: ImageVector by lazy {
+        strokeIcon("AlertCircle") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3.5f)
+                curveTo(16.7f, 3.5f, 20.5f, 7.3f, 20.5f, 12f)
+                curveTo(20.5f, 16.7f, 16.7f, 20.5f, 12f, 20.5f)
+                curveTo(7.3f, 20.5f, 3.5f, 16.7f, 3.5f, 12f)
+                curveTo(3.5f, 7.3f, 7.3f, 3.5f, 12f, 3.5f); close()
+                moveTo(12f, 8f); lineTo(12f, 12.5f)
+                moveTo(12f, 16f); lineTo(12.01f, 16f)
+            }
+        }
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        strokeIcon("CheckCircle") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3.5f)
+                curveTo(16.7f, 3.5f, 20.5f, 7.3f, 20.5f, 12f)
+                curveTo(20.5f, 16.7f, 16.7f, 20.5f, 12f, 20.5f)
+                curveTo(7.3f, 20.5f, 3.5f, 16.7f, 3.5f, 12f)
+                curveTo(3.5f, 7.3f, 7.3f, 3.5f, 12f, 3.5f); close()
+                moveTo(8.5f, 12f); lineTo(11f, 14.5f); lineTo(15.5f, 9.5f)
+            }
+        }
+    }
+
+    val RefreshArrow: ImageVector by lazy {
+        strokeIcon("RefreshArrow") {
+            path(stroke = stroke, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(19f, 12f)
+                curveTo(19f, 15.9f, 15.9f, 19f, 12f, 19f)
+                curveTo(8.1f, 19f, 5f, 15.9f, 5f, 12f)
+                curveTo(5f, 8.1f, 8.1f, 5f, 12f, 5f)
+                curveTo(14.5f, 5f, 16.7f, 6.3f, 18f, 8.2f)
+                moveTo(18f, 4.5f); lineTo(18f, 8.5f); lineTo(14f, 8.5f)
+            }
+        }
+    }
 }

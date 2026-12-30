@@ -26,17 +26,24 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.roniapps.paybacktracker.domain.model.TrackerEntry
 import com.roniapps.paybacktracker.ui.accounts.AccountsScreen
 import com.roniapps.paybacktracker.ui.accounts.AccountsViewModel
+import com.roniapps.paybacktracker.ui.home.AddEditEntrySheet
+import com.roniapps.paybacktracker.ui.home.DashboardScreen
+import com.roniapps.paybacktracker.ui.home.EntryQuickActionSheet
 import com.roniapps.paybacktracker.ui.home.HomeScreen
 import com.roniapps.paybacktracker.ui.home.HomeViewModel
+import com.roniapps.paybacktracker.ui.home.SmartParseOutcome
 import com.roniapps.paybacktracker.ui.settings.PrivacyScreen
 import com.roniapps.paybacktracker.ui.settings.SettingsScreen
 import com.roniapps.paybacktracker.ui.settings.SettingsViewModel
@@ -44,7 +51,7 @@ import com.roniapps.paybacktracker.ui.theme.ANIM_DURATION_MS
 import com.roniapps.paybacktracker.ui.theme.EaseOutEmphasized
 
 private enum class AppDestination {
-    TRACKER, ACCOUNTS, SETTINGS, PRIVACY
+    DASHBOARD, LEDGER, ACCOUNTS, SETTINGS, PRIVACY
 }
 
 @Composable
@@ -56,13 +63,48 @@ fun PayBackAppShell(
     onSharedTextConsumed: () -> Unit
 ) {
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-    var destination by rememberSaveable { mutableStateOf(AppDestination.TRACKER) }
+    val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    var destination by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD) }
 
-    // If a share intent arrives, switch smoothly to Tracker so the pre-filled sheet opens immediately
-    val effectiveDestination = when {
-        !pendingSharedText.isNullOrBlank() -> AppDestination.TRACKER
-        destination == AppDestination.ACCOUNTS && !settings.showFinancialAccounts -> AppDestination.TRACKER
-        else -> destination
+    // Lifted shared bottom sheets so Dashboard & Ledger open smoothly with zero duplicate state
+    var editingEntry by remember { mutableStateOf<TrackerEntry?>(null) }
+    var initialParseOutcome by remember { mutableStateOf<SmartParseOutcome?>(null) }
+    var autoPasteOnOpen by remember { mutableStateOf(false) }
+    var showAddEditSheet by remember { mutableStateOf(false) }
+    var selectedEntryForActions by remember { mutableStateOf<TrackerEntry?>(null) }
+
+    // Handle ACTION_SEND shared SMS/email/WhatsApp text offline from any screen
+    LaunchedEffect(pendingSharedText) {
+        val text = pendingSharedText?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+            val outcome = homeViewModel.parseMessageOffline(text)
+            editingEntry = null
+            initialParseOutcome = outcome
+            autoPasteOnOpen = false
+            showAddEditSheet = true
+            destination = AppDestination.DASHBOARD
+            onSharedTextConsumed()
+        }
+    }
+
+    val effectiveDestination = if (destination == AppDestination.ACCOUNTS && !settings.showFinancialAccounts) {
+        AppDestination.DASHBOARD
+    } else {
+        destination
+    }
+
+    val openNewEntry: () -> Unit = {
+        editingEntry = null
+        initialParseOutcome = null
+        autoPasteOnOpen = false
+        showAddEditSheet = true
+    }
+
+    val openPasteSms: () -> Unit = {
+        editingEntry = null
+        initialParseOutcome = null
+        autoPasteOnOpen = true
+        showAddEditSheet = true
     }
 
     val navContent: @Composable () -> Unit = {
@@ -71,20 +113,28 @@ fun PayBackAppShell(
             transitionSpec = {
                 (fadeIn(tween(ANIM_DURATION_MS, easing = EaseOutEmphasized)) +
                     scaleIn(initialScale = 0.99f, animationSpec = tween(ANIM_DURATION_MS, easing = EaseOutEmphasized))) togetherWith
-                    (fadeOut(tween(150, easing = EaseOutEmphasized)) +
-                        scaleOut(targetScale = 0.99f, animationSpec = tween(150, easing = EaseOutEmphasized)))
+                    (fadeOut(tween(140, easing = EaseOutEmphasized)) +
+                        scaleOut(targetScale = 0.99f, animationSpec = tween(140, easing = EaseOutEmphasized)))
             },
             label = "main_nav",
             modifier = Modifier.fillMaxSize()
         ) { target ->
             when (target) {
-                AppDestination.TRACKER -> HomeScreen(
+                AppDestination.DASHBOARD -> DashboardScreen(
                     viewModel = homeViewModel,
-                    pendingSharedText = pendingSharedText,
-                    onSharedTextConsumed = {
-                        destination = AppDestination.TRACKER
-                        onSharedTextConsumed()
+                    onAddEntryClick = openNewEntry,
+                    onPasteSmsClick = openPasteSms,
+                    onEntryClick = { selectedEntryForActions = it },
+                    onNavigateToLedger = { type, status ->
+                        homeViewModel.applyFilterPreset(type = type, status = status)
+                        destination = AppDestination.LEDGER
                     }
+                )
+                AppDestination.LEDGER -> HomeScreen(
+                    viewModel = homeViewModel,
+                    onAddEntryClick = openNewEntry,
+                    onPasteSmsClick = openPasteSms,
+                    onEntryClick = { selectedEntryForActions = it }
                 )
                 AppDestination.ACCOUNTS -> AccountsScreen(viewModel = accountsViewModel)
                 AppDestination.SETTINGS -> SettingsScreen(
@@ -98,6 +148,15 @@ fun PayBackAppShell(
         }
     }
 
+    val navItems = buildList {
+        add(Triple(AppDestination.DASHBOARD, "Dashboard", AppIcons.Dashboard))
+        add(Triple(AppDestination.LEDGER, "Ledger", AppIcons.Table))
+        if (settings.showFinancialAccounts) {
+            add(Triple(AppDestination.ACCOUNTS, "Accounts", AppIcons.Wallet))
+        }
+        add(Triple(AppDestination.SETTINGS, "Settings", AppIcons.Sliders))
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
@@ -108,47 +167,21 @@ fun PayBackAppShell(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        NavigationRailItem(
-                            selected = effectiveDestination == AppDestination.TRACKER,
-                            onClick = { destination = AppDestination.TRACKER },
-                            icon = { Icon(AppIcons.Table, contentDescription = "Tracker", modifier = Modifier.size(21.dp)) },
-                            label = { Text("Tracker") },
-                            colors = NavigationRailItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        if (settings.showFinancialAccounts) {
+                        navItems.forEach { (dest, label, icon) ->
                             NavigationRailItem(
-                                selected = effectiveDestination == AppDestination.ACCOUNTS,
-                                onClick = { destination = AppDestination.ACCOUNTS },
-                                icon = { Icon(AppIcons.Wallet, contentDescription = "Accounts", modifier = Modifier.size(21.dp)) },
-                                label = { Text("Accounts") },
+                                selected = effectiveDestination == dest,
+                                onClick = { destination = dest },
+                                icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                                label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
-                        NavigationRailItem(
-                            selected = effectiveDestination == AppDestination.SETTINGS,
-                            onClick = { destination = AppDestination.SETTINGS },
-                            icon = { Icon(AppIcons.Sliders, contentDescription = "Settings", modifier = Modifier.size(21.dp)) },
-                            label = { Text("Settings") },
-                            colors = NavigationRailItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
                     }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                 }
@@ -163,50 +196,72 @@ fun PayBackAppShell(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
-                        NavigationBarItem(
-                            selected = effectiveDestination == AppDestination.TRACKER,
-                            onClick = { destination = AppDestination.TRACKER },
-                            icon = { Icon(AppIcons.Table, contentDescription = "Tracker", modifier = Modifier.size(21.dp)) },
-                            label = { Text("Tracker") },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        if (settings.showFinancialAccounts) {
+                        navItems.forEach { (dest, label, icon) ->
                             NavigationBarItem(
-                                selected = effectiveDestination == AppDestination.ACCOUNTS,
-                                onClick = { destination = AppDestination.ACCOUNTS },
-                                icon = { Icon(AppIcons.Wallet, contentDescription = "Accounts", modifier = Modifier.size(21.dp)) },
-                                label = { Text("Accounts") },
+                                selected = effectiveDestination == dest,
+                                onClick = { destination = dest },
+                                icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                                label = { Text(label) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
-                        NavigationBarItem(
-                            selected = effectiveDestination == AppDestination.SETTINGS,
-                            onClick = { destination = AppDestination.SETTINGS },
-                            icon = { Icon(AppIcons.Sliders, contentDescription = "Settings", modifier = Modifier.size(21.dp)) },
-                            label = { Text("Settings") },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
                     }
                 }
             }
         }
+    }
+
+    selectedEntryForActions?.let { entry ->
+        EntryQuickActionSheet(
+            entry = entry,
+            settings = homeState.settings,
+            isImageAttachment = homeViewModel::isImageAttachment,
+            onReadAttachmentBytes = homeViewModel::readDecryptedAttachment,
+            onCreateTempPreview = homeViewModel::createTempPreviewFile,
+            onMarkReceived = { homeViewModel.markReceived(it) },
+            onEdit = {
+                editingEntry = it
+                initialParseOutcome = null
+                autoPasteOnOpen = false
+                showAddEditSheet = true
+            },
+            onDelete = homeViewModel::deleteEntry,
+            onDismiss = { selectedEntryForActions = null }
+        )
+    }
+
+    if (showAddEditSheet) {
+        AddEditEntrySheet(
+            initialEntry = editingEntry,
+            initialParseOutcome = initialParseOutcome,
+            autoPasteOnOpen = autoPasteOnOpen,
+            settings = homeState.settings,
+            platforms = homeState.platforms,
+            categories = homeState.categories,
+            accounts = homeState.accounts,
+            onParseMessage = homeViewModel::parseMessageOffline,
+            onImportAttachment = homeViewModel::importAttachment,
+            onDeleteAttachment = homeViewModel::deleteAttachment,
+            onAddCustomCategory = homeViewModel::addCustomCategory,
+            onSave = { saved ->
+                homeViewModel.saveEntry(saved)
+                showAddEditSheet = false
+                editingEntry = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
+            },
+            onDismiss = {
+                showAddEditSheet = false
+                editingEntry = null
+                initialParseOutcome = null
+                autoPasteOnOpen = false
+            }
+        )
     }
 }

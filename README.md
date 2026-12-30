@@ -1,6 +1,6 @@
 # PayBack Tracker
 
-**Download Latest APK:** [Download PayBackTracker-v1.1.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.1.0/PayBackTracker-v1.1.0.apk)
+**Download Latest APK:** [Download PayBackTracker-v1.2.0.apk](https://github.com/Rchavda1036/Cashback-or-Refund-Tracking/releases/download/v1.2.0/PayBackTracker-v1.2.0.apk)
 
 A lightweight, 100% offline-first Android utility app for tracking cashback, refunds, reward vouchers, and personal money lent — built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Clean Architecture + MVVM**.
 

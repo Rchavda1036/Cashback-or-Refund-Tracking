@@ -11,6 +11,7 @@ import com.roniapps.paybacktracker.domain.matcher.TransactionMatcherEngine
 import com.roniapps.paybacktracker.domain.model.AccountItem
 import com.roniapps.paybacktracker.domain.model.AppSettings
 import com.roniapps.paybacktracker.domain.model.CategoryItem
+import com.roniapps.paybacktracker.domain.model.DashboardCalculator
 import com.roniapps.paybacktracker.domain.model.DashboardSummary
 import com.roniapps.paybacktracker.domain.model.EntryStatus
 import com.roniapps.paybacktracker.domain.model.EntryType
@@ -40,7 +41,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -67,7 +67,7 @@ data class HomeUiState(
     val accounts: List<AccountItem> = emptyList(),
     val searchQuery: String = "",
     val filters: FilterState = FilterState(),
-    val viewMode: ViewMode = ViewMode.TABLE,
+    val viewMode: ViewMode = ViewMode.CARD,
     val isLoading: Boolean = true
 )
 
@@ -92,7 +92,8 @@ class HomeViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private val debouncedQuery = _searchQuery.debounce(120)
+    // Emit immediately when query is blank so startup never flashes ₹0 for 120ms
+    private val debouncedQuery = _searchQuery.debounce { if (it.isEmpty()) 0L else 100L }
 
     private data class ProcessedEntries(
         val entries: List<TrackerEntry>,
@@ -111,42 +112,19 @@ class HomeViewModel(
         val todayStartMs = LocalDate.now(zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val currentMonth = YearMonth.now(zoneId)
 
+        val summary = DashboardCalculator.compute(
+            allEntries = allEntries,
+            showPersonalLending = settings.showPersonalLending,
+            todayStartEpochMs = todayStartMs,
+            currentMonth = currentMonth,
+            zoneId = zoneId
+        )
+
         val visibleBase = if (settings.showPersonalLending) {
             allEntries
         } else {
             allEntries.filter { it.type != EntryType.MONEY_LENT }
         }
-
-        var totalPending = 0.0
-        var pendingCount = 0
-        var overdueCount = 0
-        var receivedThisMonth = 0.0
-
-        for (entry in visibleBase) {
-            val effStatus = entry.effectiveStatusAtDayStart(todayStartMs)
-            if (effStatus.isOpen) {
-                totalPending += entry.remainingAmount
-                pendingCount++
-                if (effStatus == EntryStatus.OVERDUE) {
-                    overdueCount++
-                }
-            }
-            val actual = entry.actualAmount
-            if (actual != null && actual > 0.0 && (entry.status == EntryStatus.RECEIVED || entry.status == EntryStatus.PARTIALLY_RECEIVED)) {
-                val dateToCheck = entry.receivedDate ?: entry.entryDate
-                val ym = YearMonth.from(Instant.ofEpochMilli(dateToCheck).atZone(zoneId))
-                if (ym == currentMonth) {
-                    receivedThisMonth += actual
-                }
-            }
-        }
-
-        val summary = DashboardSummary(
-            totalPending = totalPending,
-            pendingCount = pendingCount,
-            overdueCount = overdueCount,
-            totalReceivedThisMonth = receivedThisMonth
-        )
 
         val trimmed = query.trim().lowercase()
         val filtered = visibleBase.filter { entry ->
@@ -188,7 +166,7 @@ class HomeViewModel(
         _searchQuery,
         _filters
     ) { data, refs, settings, query, filters ->
-        val viewMode = if (settings.preferredViewMode == ViewMode.CARD.name) ViewMode.CARD else ViewMode.TABLE
+        val viewMode = if (settings.preferredViewMode == ViewMode.TABLE.name) ViewMode.TABLE else ViewMode.CARD
         HomeUiState(
             settings = settings,
             entries = data.entries,
@@ -231,6 +209,15 @@ class HomeViewModel(
         )
     }
 
+    fun applyFilterPreset(type: EntryType? = null, status: EntryStatus? = null) {
+        _searchQuery.value = ""
+        _filters.value = _filters.value.copy(
+            selectedType = type,
+            selectedStatus = status,
+            selectedCategory = null
+        )
+    }
+
     fun clearFilters() {
         _searchQuery.value = ""
         _filters.value = _filters.value.copy(
@@ -267,10 +254,6 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * Parses pasted clipboard text or shared SMS/email/WhatsApp text completely offline
-     * on Dispatchers.Default, and checks whether it matches an existing open entry.
-     */
     suspend fun parseMessageOffline(rawText: String): SmartParseOutcome = withContext(Dispatchers.Default) {
         val state = uiState.value
         val knownPlatforms = state.platforms.map { it.name }
@@ -300,41 +283,60 @@ class HomeViewModel(
 
     fun saveEntry(entry: TrackerEntry) {
         viewModelScope.launch {
-            val normalized = if (entry.status == EntryStatus.RECEIVED) {
-                entry.copy(
+            val normalized = when (entry.status) {
+                EntryStatus.RECEIVED -> entry.copy(
                     receivedDate = entry.receivedDate ?: Formatters.todayStartEpochMs(),
                     actualAmount = entry.actualAmount ?: entry.expectedAmount
                 )
-            } else {
-                entry
+                EntryStatus.PENDING, EntryStatus.PROCESSING, EntryStatus.OVERDUE, EntryStatus.DISPUTED -> {
+                    // Prevent a stray actualAmount >= expectedAmount from hiding an open entry as ₹0
+                    val cleanedActual = entry.actualAmount?.takeIf { it > 0.0 && it < entry.expectedAmount }
+                    entry.copy(actualAmount = cleanedActual)
+                }
+                else -> entry
             }
-            trackerRepository.upsertEntry(normalized)
-            _events.emit(if (entry.id == 0L) "Entry added" else "Entry updated")
+            runCatching {
+                trackerRepository.upsertEntry(normalized)
+            }.onSuccess {
+                _events.emit(if (entry.id == 0L) "Entry saved" else "Entry updated")
+            }.onFailure { err ->
+                _events.emit("Could not save entry: ${err.message ?: "unexpected error"}")
+            }
         }
     }
 
     fun deleteEntry(id: Long) {
         viewModelScope.launch {
-            trackerRepository.deleteEntry(id)
-            _events.emit("Entry deleted")
+            runCatching {
+                trackerRepository.deleteEntry(id)
+            }.onSuccess {
+                _events.emit("Entry deleted")
+            }.onFailure { err ->
+                _events.emit("Could not delete entry: ${err.message ?: "unexpected error"}")
+            }
         }
     }
 
     fun markReceived(entry: TrackerEntry, customAmount: Double? = null) {
         viewModelScope.launch {
             val receivedAmt = customAmount ?: entry.actualAmount ?: entry.expectedAmount
-            trackerRepository.markReceived(
-                entryId = entry.id,
-                actualAmount = receivedAmt,
-                receivedDateMs = Formatters.todayStartEpochMs()
-            )
-            _events.emit("Marked as Received")
+            runCatching {
+                trackerRepository.markReceived(
+                    entryId = entry.id,
+                    actualAmount = receivedAmt,
+                    receivedDateMs = Formatters.todayStartEpochMs()
+                )
+            }.onSuccess {
+                _events.emit("Marked as Received")
+            }.onFailure { err ->
+                _events.emit("Could not update entry: ${err.message ?: "unexpected error"}")
+            }
         }
     }
 
     fun addCustomCategory(name: String) {
         viewModelScope.launch {
-            trackerRepository.addCustomCategoryIfMissing(name)
+            runCatching { trackerRepository.addCustomCategoryIfMissing(name) }
         }
     }
 

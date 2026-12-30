@@ -611,6 +611,12 @@ fun AddEditEntrySheet(
                         style = TabularNumberStyle.copy(fontWeight = FontWeight.Medium)
                     )
                 },
+                supportingText = {
+                    Text(
+                        text = "Amount you expect to get back",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
                 textStyle = MaterialTheme.typography.bodyLarge.merge(TabularNumberStyle),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
@@ -635,8 +641,17 @@ fun AddEditEntrySheet(
                         selected = status == st,
                         onClick = {
                             status = st
-                            if (st == EntryStatus.RECEIVED && receivedDate == null) {
-                                receivedDate = Formatters.todayStartEpochMs()
+                            when (st) {
+                                EntryStatus.RECEIVED -> {
+                                    if (receivedDate == null) receivedDate = Formatters.todayStartEpochMs()
+                                }
+                                EntryStatus.PENDING, EntryStatus.PROCESSING, EntryStatus.OVERDUE, EntryStatus.DISPUTED -> {
+                                    if (actualAmountText == expectedAmountText) {
+                                        actualAmountText = ""
+                                    }
+                                    receivedDate = null
+                                }
+                                else -> Unit
                             }
                         },
                         label = { Text(st.label, style = MaterialTheme.typography.labelMedium) }
